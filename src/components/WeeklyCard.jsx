@@ -9,7 +9,7 @@ const formatCurrency = (value) => {
 };
 
 const calculateProgress = (balance, budget) => {
-  if (budget === 0) return 0;
+  if (budget <= 0) return 0;
   if (balance <= 0) return 0;
   const progress = (balance / budget) * 100;
   return Math.min(progress, 100);

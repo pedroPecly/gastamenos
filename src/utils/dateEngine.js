@@ -228,29 +228,40 @@ export const calculateWeeklyData = ({
     });
   }
 
-  const passedNetBalance = weeks
-    .filter(w => w.status === 'passed')
-    .reduce((acc, w) => acc + w.balance, 0);
+  // Propagação sequencial em tempo real:
+  // - Sempre que qualquer semana exceder (balance < 0), o valor excedente é
+  //   automaticamente e em tempo real descontado das semanas seguintes.
+  // - Semanas com sobra (balance > 0) só transferem o saldo positivo quando encerradas ('passed').
+  for (let i = 0; i < weeks.length - 1; i++) {
+    const currentWeek = weeks[i];
+    
+    let amountToPropagate = 0;
+    if (currentWeek.balance < -0.001) {
+      amountToPropagate = currentWeek.balance;
+    } else if (currentWeek.status === 'passed' && currentWeek.balance > 0.001) {
+      amountToPropagate = currentWeek.balance;
+    }
 
-  if (Math.abs(passedNetBalance) > 0.001) {
-    const activeWeeks = weeks.filter(w => w.status !== 'passed');
+    if (Math.abs(amountToPropagate) > 0.001) {
+      const remainingWeeks = weeks.slice(i + 1);
 
-    if (budgetMode === 'daily') {
-      const activeDaysTotal = activeWeeks.reduce((acc, w) => acc + w.daysInWeek, 0);
-      if (activeDaysTotal > 0) {
-        const adjustmentPerDay = passedNetBalance / activeDaysTotal;
-        activeWeeks.forEach(week => {
-          week.budget  = week.budget + adjustmentPerDay * week.daysInWeek;
-          week.balance = week.budget - week.totalSpent + week.totalExtraIncome;
-        });
-      }
-    } else {
-      if (activeWeeks.length > 0) {
-        const adjustmentPerWeek = passedNetBalance / activeWeeks.length;
-        activeWeeks.forEach(week => {
-          week.budget  = week.budget + adjustmentPerWeek;
-          week.balance = week.budget - week.totalSpent + week.totalExtraIncome;
-        });
+      if (budgetMode === 'daily') {
+        const remainingDaysTotal = remainingWeeks.reduce((acc, w) => acc + w.daysInWeek, 0);
+        if (remainingDaysTotal > 0) {
+          const adjPerDay = amountToPropagate / remainingDaysTotal;
+          remainingWeeks.forEach(week => {
+            week.budget  = week.budget + adjPerDay * week.daysInWeek;
+            week.balance = week.budget - week.totalSpent + week.totalExtraIncome;
+          });
+        }
+      } else {
+        if (remainingWeeks.length > 0) {
+          const adjPerWeek = amountToPropagate / remainingWeeks.length;
+          remainingWeeks.forEach(week => {
+            week.budget  = week.budget + adjPerWeek;
+            week.balance = week.budget - week.totalSpent + week.totalExtraIncome;
+          });
+        }
       }
     }
   }
