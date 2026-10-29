@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { getCycleId, calculateCycleInfoFromId, calculateWeeklyData } from '../utils/dateEngine';
+import { getCycleId, calculateCycleInfoFromId, calculateWeeklyData, getCurrentCycleId, getPreviousCycleId } from '../utils/dateEngine';
 
 const STORAGE_KEY = '@financeApp:state';
 
@@ -57,16 +57,8 @@ export function useFinance() {
     };
   });
 
-  // Para determinar o cycleId de hoje, usamos o closingDay do ciclo mais recente (fallback)
-  const getEffectiveClosingDay = (cycleSettings) => {
-    const sortedIds = Object.keys(cycleSettings).sort();
-    if (sortedIds.length === 0) return null;
-    const lastSettings = cycleSettings[sortedIds[sortedIds.length - 1]];
-    return lastSettings?.closingDay ?? null;
-  };
-
   const [selectedCycleId, setSelectedCycleId] = useState(() =>
-    getCycleId(new Date(), getEffectiveClosingDay(state.cycleSettings))
+    getCurrentCycleId(state.cycleSettings, new Date())
   );
 
   const getFallbackSettings = (cycleSettings, targetId) => {
@@ -230,10 +222,14 @@ export function useFinance() {
 
   // ----- MOTOR DO CICLO FINANCEIRO -----
 
+  const prevCycleId = useMemo(() => getPreviousCycleId(selectedCycleId), [selectedCycleId]);
+  const prevCycleSetting = state.cycleSettings[prevCycleId];
+  const prevClosingDay = prevCycleSetting?.closingDay ?? fallbackSettings.closingDay ?? currentSettings.closingDay;
+
   const cycleInfo = useMemo(() => {
-    // Usa o closingDay específico deste ciclo, não o global
-    return calculateCycleInfoFromId(selectedCycleId, currentSettings.closingDay);
-  }, [selectedCycleId, currentSettings.closingDay]);
+    // Usa o closingDay específico deste ciclo e do ciclo anterior para fazer a transição perfeita de datas
+    return calculateCycleInfoFromId(selectedCycleId, currentSettings.closingDay, prevClosingDay);
+  }, [selectedCycleId, currentSettings.closingDay, prevClosingDay]);
 
   const currentCycleExpenses = useMemo(() => {
     return state.expenses.filter(exp => {

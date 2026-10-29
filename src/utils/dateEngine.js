@@ -15,8 +15,45 @@ export const getCycleId = (date, closingDayStr) => {
   return `${year}-${String(month + 1).padStart(2, '0')}`;
 };
 
-export const calculateCycleInfoFromId = (cycleId, closingDayStr, todayDate = new Date()) => {
-  const today = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
+export const getPreviousCycleId = (cycleId) => {
+  const [yearStr, monthStr] = cycleId.split('-');
+  let year = parseInt(yearStr, 10);
+  let month = parseInt(monthStr, 10) - 1;
+  if (month < 1) {
+    month = 12;
+    year--;
+  }
+  return `${year}-${String(month).padStart(2, '0')}`;
+};
+
+export const getNextCycleId = (cycleId) => {
+  const [yearStr, monthStr] = cycleId.split('-');
+  let year = parseInt(yearStr, 10);
+  let month = parseInt(monthStr, 10) + 1;
+  if (month > 12) {
+    month = 1;
+    year++;
+  }
+  return `${year}-${String(month).padStart(2, '0')}`;
+};
+
+export const calculateCycleInfoFromId = (
+  cycleId, 
+  closingDayStr, 
+  prevClosingDayStr = null, 
+  todayDate = new Date()
+) => {
+  let prevClosingDay = null;
+  let today = todayDate;
+
+  if (prevClosingDayStr instanceof Date) {
+    today = prevClosingDayStr;
+    prevClosingDay = null;
+  } else if (prevClosingDayStr !== null && prevClosingDayStr !== undefined) {
+    prevClosingDay = prevClosingDayStr;
+  }
+
+  const todayNormalized = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   
   const [yearStr, monthStr] = cycleId.split('-');
   const refYear = parseInt(yearStr, 10);
@@ -24,19 +61,20 @@ export const calculateCycleInfoFromId = (cycleId, closingDayStr, todayDate = new
 
   let start, end;
   const closingDay = closingDayStr ? parseInt(closingDayStr, 10) : null;
+  const effectivePrevClosingDay = prevClosingDay ? parseInt(prevClosingDay, 10) : closingDay;
+
+  const getValidDate = (y, m, d) => {
+    if (d === 0) {
+      return new Date(y, m, 0);
+    }
+    const lastDayOfMonth = new Date(y, m + 1, 0).getDate();
+    return new Date(y, m, Math.min(d, lastDayOfMonth));
+  };
 
   if (!closingDay || closingDay < 1 || closingDay > 31) {
     start = new Date(refYear, refMonth, 1);
     end = new Date(refYear, refMonth + 1, 0);
   } else {
-    const getValidDate = (y, m, d) => {
-      if (d === 0) {
-        return new Date(y, m, 0);
-      }
-      const lastDayOfMonth = new Date(y, m + 1, 0).getDate();
-      return new Date(y, m, Math.min(d, lastDayOfMonth));
-    };
-
     end = getValidDate(refYear, refMonth, closingDay - 1);
     
     let startMonth = refMonth - 1;
@@ -45,18 +83,27 @@ export const calculateCycleInfoFromId = (cycleId, closingDayStr, todayDate = new
       startMonth = 11;
       startYear--;
     }
-    const prevEnd = getValidDate(startYear, startMonth, closingDay - 1);
-    start = new Date(prevEnd);
-    start.setDate(start.getDate() + 1);
+
+    if (!effectivePrevClosingDay || effectivePrevClosingDay < 1 || effectivePrevClosingDay > 31) {
+      start = new Date(refYear, refMonth, 1);
+    } else {
+      const prevEnd = getValidDate(startYear, startMonth, effectivePrevClosingDay - 1);
+      start = new Date(prevEnd);
+      start.setDate(start.getDate() + 1);
+    }
+
+    if (start > end) {
+      start = new Date(end);
+    }
   }
 
   const daysInCycle = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
 
-  const remainingDays = today > end 
+  const remainingDays = todayNormalized > end 
     ? 0 
-    : today < start 
+    : todayNormalized < start 
       ? daysInCycle 
-      : Math.round((end - today) / (1000 * 60 * 60 * 24)) + 1;
+      : Math.round((end - todayNormalized) / (1000 * 60 * 60 * 24)) + 1;
 
   const formatter = new Intl.DateTimeFormat('pt-BR', { month: 'long' });
   const referenceMonthName = formatter.format(end);
@@ -68,8 +115,25 @@ export const calculateCycleInfoFromId = (cycleId, closingDayStr, todayDate = new
     remainingDays,
     referenceMonthName: referenceMonthName.charAt(0).toUpperCase() + referenceMonthName.slice(1),
     referenceYear: end.getFullYear(),
-    today
+    today: todayNormalized
   };
+};
+
+export const getCurrentCycleId = (cycleSettings = {}, date = new Date()) => {
+  const dateMidnight = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const sortedIds = Object.keys(cycleSettings).sort();
+
+  for (const id of sortedIds) {
+    const prevId = getPreviousCycleId(id);
+    const prevClosing = cycleSettings[prevId]?.closingDay ?? cycleSettings[id]?.closingDay;
+    const info = calculateCycleInfoFromId(id, cycleSettings[id]?.closingDay, prevClosing, dateMidnight);
+    if (dateMidnight >= info.start && dateMidnight <= info.end) {
+      return id;
+    }
+  }
+
+  const lastSettings = sortedIds.length > 0 ? cycleSettings[sortedIds[sortedIds.length - 1]] : null;
+  return getCycleId(date, lastSettings?.closingDay ?? null);
 };
 
 export const toMidnightTime = (isoDate) => {
