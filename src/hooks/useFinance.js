@@ -24,9 +24,22 @@ export function useFinance() {
         delete parsed.savingsGoal;
       }
 
+      // Migração: se closingDay era global, move para o cycleSettings de cada ciclo
+      if (parsed.closingDay && parsed.cycleSettings) {
+        const legacyClosingDay = parsed.closingDay;
+        const migratedSettings = {};
+        for (const [id, settings] of Object.entries(parsed.cycleSettings)) {
+          migratedSettings[id] = {
+            ...settings,
+            closingDay: settings.closingDay ?? legacyClosingDay
+          };
+        }
+        parsed.cycleSettings = migratedSettings;
+        delete parsed.closingDay;
+      }
+
       return {
         ...parsed,
-        closingDay: parsed.closingDay || null,
         initialBankBalance: parsed.initialBankBalance || 0,
         extraIncome: parsed.extraIncome || [],
         pendingIncomes: parsed.pendingIncomes || [],
@@ -35,7 +48,6 @@ export function useFinance() {
       };
     }
     return {
-      closingDay: null,
       initialBankBalance: 0,
       expenses: [],
       extraIncome: [],
@@ -45,7 +57,17 @@ export function useFinance() {
     };
   });
 
-  const [selectedCycleId, setSelectedCycleId] = useState(() => getCycleId(new Date(), state.closingDay));
+  // Para determinar o cycleId de hoje, usamos o closingDay do ciclo mais recente (fallback)
+  const getEffectiveClosingDay = (cycleSettings) => {
+    const sortedIds = Object.keys(cycleSettings).sort();
+    if (sortedIds.length === 0) return null;
+    const lastSettings = cycleSettings[sortedIds[sortedIds.length - 1]];
+    return lastSettings?.closingDay ?? null;
+  };
+
+  const [selectedCycleId, setSelectedCycleId] = useState(() =>
+    getCycleId(new Date(), getEffectiveClosingDay(state.cycleSettings))
+  );
 
   const getFallbackSettings = (cycleSettings, targetId) => {
     const sortedIds = Object.keys(cycleSettings).sort();
@@ -56,10 +78,11 @@ export function useFinance() {
         monthlyIncome: lastSettings.monthlyIncome,
         initialBill: 0,
         savingsGoal: lastSettings.savingsGoal,
+        closingDay: lastSettings.closingDay ?? null,
         initialBankBalance: lastSettings.initialBankBalance
       };
     }
-    return { monthlyIncome: 0, initialBill: 0, savingsGoal: 0, initialBankBalance: undefined };
+    return { monthlyIncome: 0, initialBill: 0, savingsGoal: 0, closingDay: null, initialBankBalance: undefined };
   };
 
   const fallbackSettings = getFallbackSettings(state.cycleSettings, selectedCycleId);
@@ -69,6 +92,8 @@ export function useFinance() {
     monthlyIncome: cycleSetting.monthlyIncome ?? fallbackSettings.monthlyIncome ?? 0,
     initialBill: cycleSetting.initialBill ?? fallbackSettings.initialBill ?? 0,
     savingsGoal: cycleSetting.savingsGoal ?? fallbackSettings.savingsGoal ?? 0,
+    // closingDay vem do próprio ciclo; se não definido, herda do ciclo anterior
+    closingDay: cycleSetting.closingDay ?? fallbackSettings.closingDay ?? null,
     initialBankBalance: cycleSetting.initialBankBalance ?? fallbackSettings.initialBankBalance ?? state.initialBankBalance ?? 0
   };
 
@@ -79,7 +104,6 @@ export function useFinance() {
   const updateMonthlyIncome = (newIncome, newInitialBill = 0, newClosingDay = null, newSavingsGoal = 0, newBankBalance = 0, newBudgetMode = 'equal') => {
     setState((prevState) => ({
       ...prevState,
-      closingDay: newClosingDay,
       initialBankBalance: newBankBalance,
       budgetMode: newBudgetMode,
       cycleSettings: {
@@ -88,6 +112,7 @@ export function useFinance() {
           monthlyIncome: newIncome,
           initialBill: newInitialBill,
           savingsGoal: newSavingsGoal,
+          closingDay: newClosingDay,      // closingDay salvo por ciclo
           initialBankBalance: newBankBalance
         }
       }
@@ -206,8 +231,9 @@ export function useFinance() {
   // ----- MOTOR DO CICLO FINANCEIRO -----
 
   const cycleInfo = useMemo(() => {
-    return calculateCycleInfoFromId(selectedCycleId, state.closingDay);
-  }, [selectedCycleId, state.closingDay]);
+    // Usa o closingDay específico deste ciclo, não o global
+    return calculateCycleInfoFromId(selectedCycleId, currentSettings.closingDay);
+  }, [selectedCycleId, currentSettings.closingDay]);
 
   const currentCycleExpenses = useMemo(() => {
     return state.expenses.filter(exp => {
@@ -274,7 +300,7 @@ export function useFinance() {
     monthlyIncome: currentSettings.monthlyIncome,
     initialBill: currentSettings.initialBill,
     savingsGoal: currentSettings.savingsGoal,
-    closingDay: state.closingDay,
+    closingDay: currentSettings.closingDay,
     initialBankBalance: currentSettings.initialBankBalance,
     budgetMode: state.budgetMode,
     currentBankBalance,
