@@ -148,7 +148,9 @@ export const calculateWeeklyData = ({
   budgetMode = 'equal',
   currentCycleExpenses,
   currentCycleExtraIncome,
-  cycleInfo
+  cycleInfo,
+  fixedCommitments = 0,
+  mealBalance = 0
 }) => {
   const weeks = [];
   let currentStart = new Date(cycleInfo.start);
@@ -276,7 +278,7 @@ export const calculateWeeklyData = ({
     }
   });
 
-  const baseAvailable = monthlyIncome - initialBill - savingsGoal;
+  const baseAvailable = (monthlyIncome - initialBill - savingsGoal - fixedCommitments) + mealBalance;
   
   if (budgetMode === 'daily') {
     const dailyBudgetBase = daysInCycle > 0 ? baseAvailable / daysInCycle : 0;
@@ -331,4 +333,111 @@ export const calculateWeeklyData = ({
   }
 
   return weeks;
+};
+
+export const getCycleDifference = (startCycleId, targetCycleId) => {
+  const [startYear, startMonth] = startCycleId.split('-').map(Number);
+  const [targetYear, targetMonth] = targetCycleId.split('-').map(Number);
+  return (targetYear - startYear) * 12 + (targetMonth - startMonth);
+};
+
+export const formatCycleId = (cycleId, format = 'long') => {
+  if (!cycleId) return '';
+  const [yearStr, monthStr] = cycleId.split('-');
+  const year = parseInt(yearStr, 10);
+  const month = parseInt(monthStr, 10);
+  const date = new Date(year, month - 1, 15);
+  const monthName = new Intl.DateTimeFormat('pt-BR', { month: format === 'short' ? 'short' : 'long' }).format(date);
+  const cleanMonth = monthName.replace('.', '');
+  const capitalized = cleanMonth.charAt(0).toUpperCase() + cleanMonth.slice(1);
+  return format === 'short' ? capitalized + '/' + year.toString().slice(2) : capitalized + '/' + year;
+};
+
+export const getEndCycleId = (startCycleId, installmentCount) => {
+  if (!startCycleId || !installmentCount) return null;
+  const [yearStr, monthStr] = startCycleId.split('-');
+  const year = parseInt(yearStr, 10);
+  const month = parseInt(monthStr, 10);
+  const totalMonths = (year * 12 + (month - 1)) + (installmentCount - 1);
+  const endYear = Math.floor(totalMonths / 12);
+  const endMonth = (totalMonths % 12) + 1;
+  return endYear + '-' + String(endMonth).padStart(2, '0');
+};
+
+export const getCycleInstallmentInfo = (installment, targetCycleId) => {
+  const diff = getCycleDifference(installment.startCycleId, targetCycleId);
+  const endCycleId = installment.isRecurring ? null : getEndCycleId(installment.startCycleId, installment.installmentCount);
+  const endCycleFormatted = endCycleId ? formatCycleId(endCycleId) : 'Recorrente';
+  const startCycleFormatted = formatCycleId(installment.startCycleId);
+
+  if (diff < 0) {
+    return { 
+      status: 'future', 
+      current: 0, 
+      total: installment.installmentCount,
+      isActive: false, 
+      isPaid: false,
+      amount: 0,
+      startCycleId: installment.startCycleId,
+      startCycleFormatted,
+      endCycleId,
+      endCycleFormatted,
+      monthsUntilStart: Math.abs(diff),
+      remainingAfterThisCycle: installment.installmentCount
+    };
+  }
+
+  if (installment.isRecurring) {
+    return {
+      status: 'active',
+      current: diff + 1,
+      total: null,
+      isActive: true,
+      isPaid: false,
+      amount: installment.installmentAmount,
+      startCycleId: installment.startCycleId,
+      startCycleFormatted,
+      endCycleId: null,
+      endCycleFormatted: 'Recorrente',
+      remainingAfterThisCycle: null
+    };
+  }
+
+  if (diff < installment.installmentCount) {
+    const isFirst = diff === 0;
+    const totalAmount = installment.totalAmount;
+    const count = installment.installmentCount;
+    const base = Math.floor((totalAmount / count) * 100) / 100;
+    const remainder = Math.round((totalAmount - (base * count)) * 100) / 100;
+    const amount = isFirst ? Math.round((base + remainder) * 100) / 100 : base;
+
+    return {
+      status: 'active',
+      current: diff + 1,
+      total: count,
+      isActive: true,
+      isPaid: false,
+      amount,
+      startCycleId: installment.startCycleId,
+      startCycleFormatted,
+      endCycleId,
+      endCycleFormatted,
+      remainingAfterThisCycle: count - (diff + 1),
+      isLastInstallment: diff + 1 === count
+    };
+  }
+
+  return { 
+    status: 'paid', 
+    current: installment.installmentCount, 
+    total: installment.installmentCount, 
+    isActive: false, 
+    isPaid: true, 
+    amount: 0,
+    startCycleId: installment.startCycleId,
+    startCycleFormatted,
+    endCycleId,
+    endCycleFormatted,
+    remainingAfterThisCycle: 0
+  };
 };

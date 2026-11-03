@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { Wallet, X, PiggyBank, Landmark, Download, Upload, ShieldCheck, Settings, CreditCard, CalendarCog, FileSpreadsheet } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { Wallet, X, PiggyBank, Landmark, Download, Upload, ShieldCheck, CreditCard, CalendarCog, FileSpreadsheet, Utensils, Sun, Moon } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 import CurrencyInput from './CurrencyInput';
 
@@ -20,40 +20,22 @@ function Section({ icon: Icon, iconColor, title, children }) {
   );
 }
 
-export default function InitialSetupModal({ isOpen, onClose }) {
+export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme }) {
   const {
     monthlyIncome, initialBill, closingDay, savingsGoal, initialBankBalance,
+    initialMealBalance,
     budgetMode, updateMonthlyIncome,
-    weeklyData, cycleInfo, expenses, extraIncome,
-    totalSpent, totalExtraIncomeSum, availableOverall, safeSavings, isSavingsCorroded,
-    currentBankBalance
+    cycleInfo, expenses, extraIncome
   } = useFinance();
 
-  const [incomeInput, setIncomeInput] = useState('');
-  const [billInput, setBillInput] = useState('');
-  const [closingDayInput, setClosingDayInput] = useState('');
-  const [savingsInput, setSavingsInput] = useState('');
-  const [bankBalanceInput, setBankBalanceInput] = useState('');
-  const [budgetModeInput, setBudgetModeInput] = useState('equal');
+  const [incomeInput, setIncomeInput] = useState(() => (monthlyIncome > 0 ? String(monthlyIncome) : ''));
+  const [billInput, setBillInput] = useState(() => (initialBill > 0 ? String(initialBill) : ''));
+  const [closingDayInput, setClosingDayInput] = useState(() => (closingDay ? String(closingDay) : ''));
+  const [savingsInput, setSavingsInput] = useState(() => (savingsGoal > 0 ? String(savingsGoal) : ''));
+  const [bankBalanceInput, setBankBalanceInput] = useState(() => (initialBankBalance > 0 ? String(initialBankBalance) : ''));
+  const [mealBalanceInput, setMealBalanceInput] = useState(() => (initialMealBalance > 0 ? String(initialMealBalance) : ''));
+  const [budgetModeInput, setBudgetModeInput] = useState(() => budgetMode || 'equal');
   const fileInputRef = useRef(null);
-
-  // Sincroniza inputs quando abre
-  useEffect(() => {
-    if (isOpen) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIncomeInput(monthlyIncome > 0 ? String(monthlyIncome) : '');
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setBillInput(initialBill > 0 ? String(initialBill) : '');
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setClosingDayInput(closingDay ? String(closingDay) : '');
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSavingsInput(savingsGoal > 0 ? String(savingsGoal) : '');
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setBankBalanceInput(initialBankBalance > 0 ? String(initialBankBalance) : '');
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setBudgetModeInput(budgetMode || 'equal');
-    }
-  }, [isOpen, monthlyIncome, initialBill, closingDay, savingsGoal, initialBankBalance, budgetMode]);
 
   if (!isOpen) return null;
 
@@ -66,7 +48,8 @@ export default function InitialSetupModal({ isOpen, onClose }) {
         closingDayInput ? Number(closingDayInput) : null,
         Number(savingsInput),
         Number(bankBalanceInput),
-        budgetModeInput
+        budgetModeInput,
+        Number(mealBalanceInput)
       );
       onClose();
     }
@@ -101,7 +84,7 @@ export default function InitialSetupModal({ isOpen, onClose }) {
       'Descrição': t.description,
       'Valor (R$)': t.amount,
       'Tipo': t._tipo,
-      'Origem': t.source === 'bank' ? 'Conta Bancária' : 'Cartão/Ciclo',
+      'Origem': t.source === 'bank' ? 'Conta Bancária' : t.source === 'meal' ? 'Vale Refeição' : 'Cartão/Ciclo',
       'Semana': t.weekNumber || '-'
     }));
 
@@ -254,6 +237,26 @@ export default function InitialSetupModal({ isOpen, onClose }) {
             {/* Separador */}
             <div className="border-t border-gray-100 dark:border-gray-800" />
 
+            {/* ═══════════════ SEÇÃO: VALE REFEIÇÃO ═══════════════ */}
+            <Section icon={Utensils} iconColor="bg-orange-500 dark:bg-orange-600" title="Vale Refeição (VR / VA)">
+              <div>
+                <label className="block text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1.5 uppercase tracking-wider">Saldo em Benefício (VR/VA)</label>
+                <div className="relative">
+                  <span className="absolute left-4 top-3.5 text-orange-400 dark:text-orange-500 font-semibold text-sm">R$</span>
+                  <CurrencyInput
+                    value={mealBalanceInput}
+                    onChange={setMealBalanceInput}
+                    className="w-full bg-orange-50/50 dark:bg-orange-900/10 border border-orange-100 dark:border-orange-900/30 rounded-xl p-3.5 pl-11 focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none text-base font-semibold text-orange-700 dark:text-orange-300 placeholder-gray-300 dark:placeholder-gray-600"
+                    placeholder="0,00"
+                  />
+                </div>
+                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">Opcional. Saldo de cartão alimentação/refeição.</p>
+              </div>
+            </Section>
+
+            {/* Separador */}
+            <div className="border-t border-gray-100 dark:border-gray-800" />
+
             {/* ═══════════════ SEÇÃO 3: PREFERÊNCIAS ═══════════════ */}
             <Section icon={CalendarCog} iconColor="bg-violet-600 dark:bg-violet-500" title="Preferências">
               <div>
@@ -297,6 +300,36 @@ export default function InitialSetupModal({ isOpen, onClose }) {
                   </button>
                 </div>
                 <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">Como dividir o dinheiro entre as semanas.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">Aparência do Aplicativo</label>
+                <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 dark:bg-gray-800 rounded-xl border border-gray-200/60 dark:border-gray-700/60">
+                  <button
+                    type="button"
+                    onClick={() => theme !== 'light' && toggleTheme && toggleTheme()}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-bold transition-all ${
+                      theme === 'light'
+                        ? 'bg-white text-gray-900 shadow-sm'
+                        : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-200'
+                    }`}
+                  >
+                    <Sun size={15} className="text-amber-500" />
+                    Modo Claro
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => theme !== 'dark' && toggleTheme && toggleTheme()}
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-bold transition-all ${
+                      theme === 'dark'
+                        ? 'bg-gray-700 text-white shadow-sm'
+                        : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-200'
+                    }`}
+                  >
+                    <Moon size={15} className="text-blue-400" />
+                    Modo Escuro
+                  </button>
+                </div>
               </div>
             </Section>
 

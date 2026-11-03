@@ -84,25 +84,25 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek }) {
   return (
     <div 
       onClick={() => toggleWeek(weekNumber)}
-      className={`w-full bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm dark:shadow-none border ${isCurrent ? 'border-blue-400 ring-2 ring-blue-50 dark:ring-blue-900/30 dark:border-blue-500' : 'border-gray-100 dark:border-gray-800'} relative overflow-hidden transition-all cursor-pointer hover:shadow-md dark:hover:bg-gray-800/80`}
+      className={`w-full bg-white dark:bg-gray-900 rounded-2xl p-4 sm:p-5 shadow-sm dark:shadow-none border ${isCurrent ? 'border-blue-400 ring-2 ring-blue-50 dark:ring-blue-900/30 dark:border-blue-500' : 'border-gray-100 dark:border-gray-800'} relative overflow-hidden transition-all cursor-pointer hover:shadow-md dark:hover:bg-gray-800/80`}
     >
       <div className="absolute top-0 right-0 bg-gray-50 dark:bg-gray-800 px-3 py-1 text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider rounded-bl-xl border-l border-b border-gray-100 dark:border-gray-800 flex items-center gap-1">
         {isCurrent && <span className="text-blue-500 dark:text-blue-400 bg-blue-100 dark:bg-blue-900/50 px-1.5 py-0.5 rounded mr-1">ATUAL</span>}
         {label}
       </div>
 
-      <div className="flex justify-between items-end mb-3 mt-3">
+      <div className="flex justify-between items-end gap-2 mb-3 mt-3.5">
         <div>
-          <h2 className="text-lg font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
+          <h2 className="text-base sm:text-lg font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
             Semana {weekNumber}
           </h2>
           <p className="text-xs font-medium text-gray-400 dark:text-gray-500 mt-0.5">
             Orçamento: {formatCurrency(budget)}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <div className="text-right">
-            <span className={`text-3xl font-bold tracking-tight ${textColor} block leading-none`}>
+            <span className={`text-2xl sm:text-3xl font-bold tracking-tight ${textColor} block leading-none`}>
               {formatCurrency(balance)}
             </span>
           </div>

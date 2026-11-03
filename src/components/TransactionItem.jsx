@@ -1,4 +1,4 @@
-import { Trash2, CreditCard, Landmark } from 'lucide-react';
+import { Trash2, CreditCard, Landmark, Utensils } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 
 const formatCurrency = (value) => {
@@ -22,6 +22,15 @@ export default function TransactionItem({ transaction, isPassed, isIncome }) {
 
   const formattedDate = new Date(transaction.date).toLocaleDateString('pt-BR');
   const isBank = transaction.source === 'bank';
+  const isMeal = transaction.source === 'meal';
+
+  const SourceIcon = isBank ? Landmark : isMeal ? Utensils : CreditCard;
+  const iconColor = isBank
+    ? 'text-blue-500 dark:text-blue-400'
+    : isMeal
+      ? 'text-orange-500 dark:text-orange-400'
+      : 'text-gray-400 dark:text-gray-500';
+  const sourceLabel = isBank ? 'Conta' : isMeal ? 'VR' : 'Cartão';
 
   if (isIncome) {
     return (
@@ -29,10 +38,10 @@ export default function TransactionItem({ transaction, isPassed, isIncome }) {
         <div>
           <p className={`text-sm font-bold flex items-center gap-1.5 ${isPassed ? 'text-emerald-700 dark:text-emerald-500' : 'text-emerald-800 dark:text-emerald-400'}`}>
             {transaction.description}
-            {isBank ? <Landmark size={12} className="text-blue-500 dark:text-blue-400" /> : <CreditCard size={12} className="text-gray-400 dark:text-gray-500" />}
+            <SourceIcon size={12} className={iconColor} />
           </p>
           <p className={`font-medium mt-0.5 ${isPassed ? 'text-[10px] text-emerald-500 dark:text-emerald-600' : 'text-[11px] text-emerald-400 dark:text-emerald-500'}`}>
-            {formattedDate} · Receita Extra {isBank ? '(Conta)' : '(Ciclo)'}
+            {formattedDate} · Receita Extra ({sourceLabel})
           </p>
         </div>
         <div className={`flex items-center ${isPassed ? 'gap-2' : 'gap-3'}`}>
@@ -53,10 +62,10 @@ export default function TransactionItem({ transaction, isPassed, isIncome }) {
       <div>
         <p className={`text-sm flex items-center gap-1.5 ${isPassed ? 'font-semibold text-gray-700 dark:text-gray-300' : 'font-bold text-gray-800 dark:text-gray-100'}`}>
           {transaction.description}
-          {isBank ? <Landmark size={12} className="text-blue-500 dark:text-blue-400" /> : <CreditCard size={12} className="text-gray-400 dark:text-gray-500" />}
+          <SourceIcon size={12} className={iconColor} />
         </p>
         <p className={`font-medium mt-0.5 ${isPassed ? 'text-[10px] text-gray-500 dark:text-gray-500' : 'text-[11px] text-gray-400 dark:text-gray-400'}`}>
-          {formattedDate} · {isBank ? 'Conta' : 'Cartão'}
+          {formattedDate} · {sourceLabel}
         </p>
       </div>
       <div className={`flex items-center ${isPassed ? 'gap-2' : 'gap-3'}`}>

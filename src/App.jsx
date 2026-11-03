@@ -7,6 +7,7 @@ import WeeklyCard from './components/WeeklyCard';
 import InitialSetupModal from './components/InitialSetupModal';
 import AddExpenseModal from './components/AddExpenseModal';
 import PendingIncomesModal from './components/PendingIncomesModal';
+import InstallmentsModal from './components/InstallmentsModal';
 
 function App() {
   const { monthlyIncome, weeklyData, addExpense, addExtraIncome } = useFinance();
@@ -15,6 +16,7 @@ function App() {
   const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(monthlyIncome === 0);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
+  const [isInstallmentsModalOpen, setIsInstallmentsModalOpen] = useState(false);
   const [expandedWeek, setExpandedWeek] = useState(null);
   
   const toggleWeek = (weekNumber) => {
@@ -36,8 +38,7 @@ function App() {
         <DashboardHeader 
           onOpenSettings={() => setIsIncomeModalOpen(true)} 
           onOpenPending={() => setIsPendingModalOpen(true)}
-          theme={theme}
-          toggleTheme={toggleTheme}
+          onOpenInstallments={() => setIsInstallmentsModalOpen(true)}
         />
 
         <main className="px-5 py-6">
@@ -64,8 +65,11 @@ function App() {
 
         {/* Modals */}
         <InitialSetupModal 
+          key={isIncomeModalOpen ? 'open' : 'closed'}
           isOpen={isIncomeModalOpen} 
           onClose={() => setIsIncomeModalOpen(false)} 
+          theme={theme}
+          toggleTheme={toggleTheme}
         />
 
         <AddExpenseModal
@@ -78,6 +82,11 @@ function App() {
         <PendingIncomesModal
           isOpen={isPendingModalOpen}
           onClose={() => setIsPendingModalOpen(false)}
+        />
+
+        <InstallmentsModal
+          isOpen={isInstallmentsModalOpen}
+          onClose={() => setIsInstallmentsModalOpen(false)}
         />
       </div>
     </div>

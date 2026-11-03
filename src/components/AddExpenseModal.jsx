@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, TrendingDown, TrendingUp, CreditCard, Landmark } from 'lucide-react';
+import { X, TrendingDown, TrendingUp, CreditCard, Landmark, Utensils } from 'lucide-react';
 import CurrencyInput from './CurrencyInput';
 
 export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData }) {
@@ -7,7 +7,7 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [selectedWeek, setSelectedWeek] = useState(null);
-  const [source, setSource] = useState('credit'); // 'credit' | 'bank'
+  const [source, setSource] = useState('credit'); // 'credit' | 'bank' | 'meal'
 
   useEffect(() => {
     if (isOpen && weeklyData.length > 0 && !selectedWeek) {
@@ -21,7 +21,6 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
     if (!isOpen) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setTransactionType('expense');
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSource('credit');
     }
   }, [isOpen]);
@@ -33,9 +32,6 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
   const handleSave = (e) => {
     e.preventDefault();
     if (description && Number(amount) > 0 && selectedWeek) {
-      // Determina a data correta com base na semana selecionada:
-      // - Semana atual → usa a data de hoje (comportamento natural)
-      // - Semana futura ou passada → usa a data de início daquela semana
       const targetWeekObj = weeklyData.find(w => w.weekNumber === selectedWeek);
       let targetDate = new Date().toISOString();
       if (targetWeekObj && targetWeekObj.status !== 'current') {
@@ -50,6 +46,7 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
         source: source,
         targetDate
       });
+
       setAmount('');
       setDescription('');
       setSource('credit');
@@ -156,35 +153,47 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
               </div>
             </div>
 
-            {/* Origem do Dinheiro (Cartão ou Conta) */}
+            {/* Origem do Dinheiro (Cartão, Conta ou VR) */}
             <div>
               <label className={`block text-sm font-medium ${palette.labelColor} mb-2 ml-1`}>
                 {isIncome ? 'Destino do Dinheiro' : 'Origem do Pagamento'}
               </label>
-              <div className="flex gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setSource('credit')}
-                  className={`flex-1 flex flex-col items-center justify-center py-2 px-2 rounded-xl text-sm font-bold border-2 transition-all ${
+                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all ${
                     source === 'credit'
                       ? palette.pillActive
                       : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50'
                   }`}
                 >
                   <CreditCard size={18} className="mb-1" />
-                  Cartão (Ciclo)
+                  <span className="truncate">Cartão</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSource('bank')}
-                  className={`flex-1 flex flex-col items-center justify-center py-2 px-2 rounded-xl text-sm font-bold border-2 transition-all ${
+                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all ${
                     source === 'bank'
                       ? 'bg-blue-50 dark:bg-blue-900/30 border-blue-500 dark:border-blue-500 text-blue-700 dark:text-blue-400 shadow-sm dark:shadow-none'
                       : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50'
                   }`}
                 >
                   <Landmark size={18} className="mb-1" />
-                  Conta (Bancária)
+                  <span className="truncate">Conta</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSource('meal')}
+                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all ${
+                    source === 'meal'
+                      ? 'bg-orange-50 dark:bg-orange-900/30 border-orange-500 dark:border-orange-500 text-orange-700 dark:text-orange-400 shadow-sm dark:shadow-none'
+                      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                  }`}
+                >
+                  <Utensils size={18} className="mb-1" />
+                  <span className="truncate">VR</span>
                 </button>
               </div>
             </div>
@@ -207,7 +216,7 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
             {/* Seletor de Semana */}
             <div>
               <label className={`block text-sm font-medium ${palette.labelColor} mb-2 ml-1`}>
-                {isIncome ? 'Semana de entrada' : 'Semana Relacionada'}
+                {isIncome ? 'Semana de entrada' : 'Semana de Lançamento'}
               </label>
               <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
                 {weeklyData.map((week) => {

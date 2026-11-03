@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { X, HandCoins, CheckCircle2, Trash2, Plus, CreditCard, Landmark } from 'lucide-react';
+import { useState } from 'react';
+import { X, HandCoins, CheckCircle2, Trash2, Plus, CreditCard, Landmark, Utensils } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 import CurrencyInput from './CurrencyInput';
 
@@ -16,21 +16,21 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
   const [receiveWeek, setReceiveWeek] = useState('');
   const [receiveSource, setReceiveSource] = useState('credit');
 
-  useEffect(() => {
-    if (isOpen) {
-      setIsAdding(false);
-      setReceivingId(null);
-      setDescription('');
-      setAmount('');
-      setDate('');
-      
-      const currentWeek = weeklyData.find(w => w.status === 'current');
-      setReceiveWeek(currentWeek ? currentWeek.weekNumber : (weeklyData[0]?.weekNumber || 1));
-      setReceiveSource('credit');
-    }
-  }, [isOpen, weeklyData]);
+  const defaultWeek = weeklyData.find(w => w.status === 'current')?.weekNumber || (weeklyData[0]?.weekNumber || 1);
+  const effectiveReceiveWeek = receiveWeek || defaultWeek;
 
   if (!isOpen) return null;
+
+  const handleClose = () => {
+    setIsAdding(false);
+    setReceivingId(null);
+    setDescription('');
+    setAmount('');
+    setDate('');
+    setReceiveWeek('');
+    setReceiveSource('credit');
+    onClose();
+  };
 
   const handleAdd = (e) => {
     e.preventDefault();
@@ -50,7 +50,7 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
   const handleReceiveSubmit = (e, id) => {
     e.preventDefault();
     if (receiveWeek) {
-      receivePendingIncome(id, Number(receiveWeek), receiveSource);
+      receivePendingIncome(id, Number(effectiveReceiveWeek), receiveSource);
       setReceivingId(null);
     }
   };
@@ -71,7 +71,7 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
               </span>
             )}
           </div>
-          <button onClick={onClose} className="p-2 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500 dark:text-gray-400 active:scale-95 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
+          <button onClick={handleClose} className="p-2 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500 dark:text-gray-400 active:scale-95 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
             <X size={20} />
           </button>
         </div>
@@ -171,13 +171,21 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
                             >
                               <Landmark size={14} />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => setReceiveSource('meal')}
+                              className={`flex-1 flex justify-center py-1.5 rounded-md transition-colors ${receiveSource === 'meal' ? 'bg-white dark:bg-gray-700 shadow-sm text-orange-500' : 'text-gray-400'}`}
+                              title="Vale Refeição (VR)"
+                            >
+                              <Utensils size={14} />
+                            </button>
                           </div>
                         </div>
 
                         <div>
                           <label className="block text-[10px] font-semibold text-gray-500 dark:text-gray-400 mb-1 uppercase">Semana</label>
                           <select 
-                            value={receiveWeek} 
+                            value={effectiveReceiveWeek} 
                             onChange={(e) => setReceiveWeek(e.target.value)}
                             className="w-full bg-gray-100 dark:bg-gray-900 border-0 rounded-lg p-1.5 text-xs font-semibold text-gray-800 dark:text-gray-200 outline-none focus:ring-1 focus:ring-emerald-500 h-[28px]"
                           >
