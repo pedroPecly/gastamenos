@@ -33,12 +33,22 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
   const handleSave = (e) => {
     e.preventDefault();
     if (description && Number(amount) > 0 && selectedWeek) {
+      // Determina a data correta com base na semana selecionada:
+      // - Semana atual → usa a data de hoje (comportamento natural)
+      // - Semana futura ou passada → usa a data de início daquela semana
+      const targetWeekObj = weeklyData.find(w => w.weekNumber === selectedWeek);
+      let targetDate = new Date().toISOString();
+      if (targetWeekObj && targetWeekObj.status !== 'current') {
+        targetDate = targetWeekObj.startDateStr;
+      }
+
       onSave({
         description,
         amount: Number(amount),
         weekNumber: selectedWeek,
         type: transactionType,
-        source: source
+        source: source,
+        targetDate
       });
       setAmount('');
       setDescription('');

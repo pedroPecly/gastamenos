@@ -72,7 +72,7 @@ function App() {
           isOpen={isExpenseModalOpen}
           onClose={() => setIsExpenseModalOpen(false)}
           onSave={handleTransactionSave}
-          weeklyData={weeklyData.filter(w => w.status !== 'passed')}
+          weeklyData={weeklyData}
         />
 
         <PendingIncomesModal

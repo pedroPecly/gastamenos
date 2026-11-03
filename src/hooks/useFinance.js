@@ -135,7 +135,7 @@ export function useFinance() {
         {
           ...expense,
           id: crypto.randomUUID(),
-          date: new Date().toISOString(),
+          date: expense.targetDate || new Date().toISOString(),
           source: expense.source || 'credit' // Fallback para manter retrocompatibilidade
         }
       ]
@@ -159,7 +159,7 @@ export function useFinance() {
         {
           ...income,
           id: crypto.randomUUID(),
-          date: new Date().toISOString(),
+          date: income.targetDate || new Date().toISOString(),
           source: income.source || 'credit'
         }
       ]
