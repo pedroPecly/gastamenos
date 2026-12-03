@@ -3,11 +3,11 @@ import { X, TrendingDown, TrendingUp, CreditCard, Utensils } from 'lucide-react'
 import CurrencyInput from './CurrencyInput';
 
 export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData }) {
-  const [transactionType, setTransactionType] = useState('expense'); // 'expense' | 'income'
+  const [transactionType, setTransactionType] = useState('expense'); // 'expense' (despesa) | 'income' (receita)
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [selectedWeek, setSelectedWeek] = useState(null);
-  const [source, setSource] = useState('credit'); // 'credit' | 'meal'
+  const [source, setSource] = useState('credit'); // 'credit' (cartão/ciclo) | 'meal' (VR)
 
   useEffect(() => {
     if (isOpen && weeklyData.length > 0 && !selectedWeek) {
@@ -89,7 +89,7 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4">
       <div className="bg-white dark:bg-gray-900 w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl transform transition-transform animate-slide-up flex flex-col max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-800">
 
-        {/* Sticky Header */}
+        {/* Cabeçalho Fixo */}
         <div className="flex justify-between items-center p-6 sm:p-8 pb-5 shrink-0 border-b border-gray-100 dark:border-gray-800">
           <h3 className="text-xl font-bold text-gray-900 dark:text-white">
             {isIncome ? 'Receita Extra' : 'Nova Despesa'}
@@ -102,9 +102,9 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
           </button>
         </div>
 
-        {/* Scrollable Body */}
+        {/* Corpo com Rolagem */}
         <div className="overflow-y-auto p-6 sm:p-8 pt-5 flex-1">
-          {/* Toggle Despesa / Receita Extra */}
+          {/* Alternância entre Despesa e Receita Extra */}
           <div className="flex gap-2 mb-6 p-1 bg-gray-100 dark:bg-gray-800 rounded-2xl">
             <button
               type="button"

@@ -1,4 +1,4 @@
-# Logs
+# Arquivos de log
 logs
 *.log
 npm-debug.log*
@@ -12,7 +12,7 @@ dist
 dist-ssr
 *.local
 
-# Editor directories and files
+# Diretórios e arquivos de editores
 .vscode/*
 !.vscode/extensions.json
 .idea
@@ -23,7 +23,7 @@ dist-ssr
 *.sln
 *.sw?
 
-# Markdown files (keep README.md)
+# Arquivos Markdown (mantém apenas o README.md)
 *.md
 !README.md
 

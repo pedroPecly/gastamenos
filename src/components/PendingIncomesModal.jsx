@@ -11,13 +11,16 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState('');
   
-  // State for receiving process
+  // Estado do fluxo de recebimento
   const [receivingId, setReceivingId] = useState(null);
   const [receiveWeek, setReceiveWeek] = useState('');
   const [receiveSource, setReceiveSource] = useState('credit');
 
   const defaultWeek = weeklyData.find(w => w.status === 'current')?.weekNumber || (weeklyData[0]?.weekNumber || 1);
-  const effectiveReceiveWeek = receiveWeek || defaultWeek;
+  const effectiveReceiveWeek =
+    receiveWeek && weeklyData.some(w => w.weekNumber === Number(receiveWeek))
+      ? receiveWeek
+      : defaultWeek;
 
   if (!isOpen) return null;
 
@@ -49,9 +52,11 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
 
   const handleReceiveSubmit = (e, id) => {
     e.preventDefault();
-    if (receiveWeek) {
+    if (effectiveReceiveWeek) {
       receivePendingIncome(id, Number(effectiveReceiveWeek), receiveSource);
       setReceivingId(null);
+      setReceiveWeek('');
+      setReceiveSource('credit');
     }
   };
 
@@ -59,7 +64,7 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4">
       <div className="bg-white dark:bg-gray-900 w-full sm:max-w-lg md:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl transform transition-transform animate-slide-up flex flex-col max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-800">
         
-        {/* Header */}
+        {/* Cabeçalho */}
         <div className="flex justify-between items-center p-6 sm:p-8 pb-5 shrink-0 border-b border-gray-100 dark:border-gray-800">
           <div className="flex flex-col">
             <h3 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
@@ -76,10 +81,10 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
           </button>
         </div>
 
-        {/* Body */}
+        {/* Corpo */}
         <div className="overflow-y-auto p-6 sm:p-8 pt-5 flex-1 bg-gray-50/50 dark:bg-gray-900/50">
           
-          {/* Add Form */}
+          {/* Formulário de Cadastro */}
           {isAdding ? (
             <form onSubmit={handleAdd} className="bg-white dark:bg-gray-800 p-5 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm mb-6 animate-fade-in">
               <h4 className="text-sm font-bold text-gray-800 dark:text-gray-200 mb-4">Novo valor a receber</h4>
@@ -134,7 +139,7 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
             </button>
           )}
 
-          {/* List */}
+          {/* Lista */}
           <div className="space-y-3">
             {pendingIncomes.length === 0 ? (
               <div className="text-center py-8 text-gray-400 dark:text-gray-500 text-sm">

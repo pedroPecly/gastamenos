@@ -17,7 +17,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom Scrollbar */
+/* Barra de Rolagem Personalizada */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -47,9 +47,9 @@ body {
 @layer utilities {
   .scrollbar-none {
     scrollbar-width: none; /* Firefox */
-    -ms-overflow-style: none; /* IE/Edge */
+    -ms-overflow-style: none; /* IE e Edge */
   }
   .scrollbar-none::-webkit-scrollbar {
-    display: none; /* Chrome/Safari */
+    display: none; /* Chrome e Safari */
   }
 }

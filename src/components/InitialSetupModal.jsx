@@ -23,7 +23,7 @@ function Section({ icon: Icon, iconColor, title, children }) {
 export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme }) {
   const {
     monthlyIncome, initialBill, closingDay, savingsGoal,
-    initialMealBalance,
+    currentMealBalance, mealExpensesSum, mealIncomesSum, mealCommitmentsInCycle,
     budgetMode, updateMonthlyIncome,
     cycleInfo, expenses, extraIncome
   } = useFinance();
@@ -32,7 +32,8 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
   const [billInput, setBillInput] = useState(() => (initialBill > 0 ? String(initialBill) : ''));
   const [closingDayInput, setClosingDayInput] = useState(() => (closingDay ? String(closingDay) : ''));
   const [savingsInput, setSavingsInput] = useState(() => (savingsGoal > 0 ? String(savingsGoal) : ''));
-  const [mealBalanceInput, setMealBalanceInput] = useState(() => (initialMealBalance > 0 ? String(initialMealBalance) : ''));
+  const [mealBalanceInput, setMealBalanceInput] = useState(() => (currentMealBalance > 0 ? currentMealBalance.toFixed(2) : ''));
+  const [isMealEdited, setIsMealEdited] = useState(false);
   const [budgetModeInput, setBudgetModeInput] = useState(() => budgetMode || 'equal');
   const fileInputRef = useRef(null);
 
@@ -42,12 +43,13 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
     e.preventDefault();
     if (Number(incomeInput) > 0) {
       updateMonthlyIncome(
-        Number(incomeInput), 
-        Number(billInput), 
+        Number(incomeInput),
+        Number(billInput),
         closingDayInput ? Number(closingDayInput) : null,
         Number(savingsInput),
         budgetModeInput,
-        Number(mealBalanceInput)
+        Number(mealBalanceInput),
+        { preserveMealBalance: currentMealBalance < 0 && !isMealEdited }
       );
       onClose();
     }
@@ -150,7 +152,7 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4">
       <div className="bg-white dark:bg-gray-900 w-full sm:max-w-lg md:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl transform transition-transform animate-slide-up flex flex-col max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-800">
         
-        {/* Sticky Header */}
+        {/* Cabeçalho Fixo */}
         <div className="flex justify-between items-center p-6 sm:p-8 pb-5 shrink-0 border-b border-gray-100 dark:border-gray-800">
           <h3 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
             <Wallet className="text-blue-600 dark:text-blue-400" /> Configuração
@@ -162,7 +164,7 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
           )}
         </div>
         
-        {/* Scrollable Body */}
+        {/* Corpo com Rolagem */}
         <div className="overflow-y-auto p-6 sm:p-8 pt-6 flex-1">
           <form onSubmit={handleSave} className="space-y-8">
 
@@ -218,17 +220,27 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
             {/* ═══════════════ SEÇÃO: VALE REFEIÇÃO ═══════════════ */}
             <Section icon={Utensils} iconColor="bg-orange-500 dark:bg-orange-600" title="Vale Refeição (VR / VA)">
               <div>
-                <label className="block text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1.5 uppercase tracking-wider">Saldo em Benefício (VR/VA)</label>
+                <label className="block text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1.5 uppercase tracking-wider">Saldo Atual em Benefício (VR/VA)</label>
                 <div className="relative">
                   <span className="absolute left-4 top-3.5 text-orange-400 dark:text-orange-500 font-semibold text-sm">R$</span>
                   <CurrencyInput
                     value={mealBalanceInput}
-                    onChange={setMealBalanceInput}
+                    onChange={(val) => {
+                      setMealBalanceInput(val);
+                      setIsMealEdited(true);
+                    }}
                     className="w-full bg-orange-50/50 dark:bg-orange-900/10 border border-orange-100 dark:border-orange-900/30 rounded-xl p-3.5 pl-11 focus:ring-2 focus:ring-orange-500 focus:border-transparent outline-none text-base font-semibold text-orange-700 dark:text-orange-300 placeholder-gray-300 dark:placeholder-gray-600"
                     placeholder="0,00"
                   />
                 </div>
-                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">Opcional. Saldo de cartão alimentação/refeição.</p>
+                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">
+                  Opcional. Informe o saldo disponível hoje no cartão VR/VA (o saldo não utilizado avança para o próximo ciclo).
+                </p>
+                {(mealExpensesSum > 0 || mealCommitmentsInCycle > 0 || mealIncomesSum > 0) && (
+                  <p className="text-[10px] text-orange-600 dark:text-orange-400 mt-1 ml-1 font-medium">
+                    Movimentações de VR deste ciclo já estão contabilizadas — informe apenas o saldo atual real do cartão.
+                  </p>
+                )}
               </div>
             </Section>
 

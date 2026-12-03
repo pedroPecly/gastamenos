@@ -1,12 +1,6 @@
 import { Pencil, Calendar, AlertTriangle, PiggyBank, ChevronLeft, ChevronRight, HandCoins, Utensils, Layers, CreditCard } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
-
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL'
-  }).format(value);
-};
+import { formatCurrency, toCents, fromCents } from '../utils/money';
 
 export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenInstallments }) {
   const {
@@ -20,16 +14,26 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
     currentMealBalance,
     initialMealBalance,
     mealExpensesSum,
+    mealIncomesSum,
+    mealCommitmentsInCycle,
     totalSpent,
     changeCycle,
     pendingIncomes,
     activeInstallmentsCount,
-    creditCommitmentsInCycle,
+    totalCommittedInCycle,
     totalAvailableWithMeal
   } = useFinance();
 
-  const pendingTotal = pendingIncomes.reduce((acc, curr) => acc + curr.amount, 0);
-  const hasMeal = initialMealBalance > 0 || currentMealBalance !== 0 || mealExpensesSum > 0;
+  const pendingTotal = fromCents(pendingIncomes.reduce((acc, curr) => acc + toCents(curr.amount), 0));
+  const hasMeal =
+    toCents(initialMealBalance) > 0 ||
+    toCents(currentMealBalance) !== 0 ||
+    toCents(mealExpensesSum) > 0 ||
+    toCents(mealCommitmentsInCycle) > 0 ||
+    toCents(mealIncomesSum) > 0;
+  const isCreditNegative = toCents(availableOverall) < 0;
+  const isMealNegative = toCents(currentMealBalance) < 0;
+  const mealTotalOutCents = toCents(mealExpensesSum) + toCents(mealCommitmentsInCycle);
 
   return (
     <>
@@ -40,7 +44,7 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
               {hasMeal ? 'Total Livre (Cartão + VR)' : 'Livre no Cartão'}
             </p>
             <h1 className={`text-3xl sm:text-4xl font-bold tracking-tight ${
-              (hasMeal ? totalAvailableWithMeal : availableOverall) < 0 
+              toCents(hasMeal ? totalAvailableWithMeal : availableOverall) < 0 
                 ? 'text-red-500 dark:text-red-400' 
                 : 'text-gray-900 dark:text-white'
             }`}>
@@ -50,19 +54,27 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {hasMeal && (
                 <div 
-                  className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-purple-700 dark:text-purple-300 bg-purple-50/80 dark:bg-purple-900/30 w-fit px-2.5 py-1 rounded-lg border border-purple-100/70 dark:border-purple-800/40"
+                  className={`flex items-center gap-1.5 text-xs sm:text-sm font-semibold w-fit px-2.5 py-1 rounded-lg border ${
+                    isCreditNegative
+                      ? 'text-red-700 dark:text-red-300 bg-red-50/80 dark:bg-red-900/30 border-red-200 dark:border-red-800/50'
+                      : 'text-purple-700 dark:text-purple-300 bg-purple-50/80 dark:bg-purple-900/30 border-purple-100/70 dark:border-purple-800/40'
+                  }`}
                   title="Valor livre no Cartão de Crédito"
                 >
-                  <CreditCard size={14} className="text-purple-600 dark:text-purple-400" />
+                  <CreditCard size={14} className={isCreditNegative ? 'text-red-500 dark:text-red-400' : 'text-purple-600 dark:text-purple-400'} />
                   Cartão: {formatCurrency(availableOverall)}
                 </div>
               )}
               {hasMeal && (
                 <div 
-                  className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-orange-700 dark:text-orange-400 bg-orange-50/80 dark:bg-orange-900/30 w-fit px-2.5 py-1 rounded-lg border border-orange-100/70 dark:border-orange-800/40"
+                  className={`flex items-center gap-1.5 text-xs sm:text-sm font-semibold w-fit px-2.5 py-1 rounded-lg border ${
+                    isMealNegative
+                      ? 'text-red-700 dark:text-red-300 bg-red-50/80 dark:bg-red-900/30 border-red-200 dark:border-red-800/50'
+                      : 'text-orange-700 dark:text-orange-400 bg-orange-50/80 dark:bg-orange-900/30 border-orange-100/70 dark:border-orange-800/40'
+                  }`}
                   title="Saldo no Vale Refeição"
                 >
-                  <Utensils size={14} className="text-orange-500" />
+                  <Utensils size={14} className={isMealNegative ? 'text-red-500 dark:text-red-400' : 'text-orange-500'} />
                   VR: {formatCurrency(currentMealBalance)}
                 </div>
               )}
@@ -143,20 +155,28 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
               </button>
             </div>
             <span className="text-gray-300 dark:text-gray-600 mx-0.5">•</span> <strong className="text-gray-800 dark:text-gray-200">{formatCurrency(totalSpent)}</strong>
+            {hasMeal && mealTotalOutCents > 0 && (
+              <>
+                <span className="text-gray-300 dark:text-gray-600 mx-0.5">•</span>
+                <span className="text-xs font-semibold text-orange-600 dark:text-orange-400">
+                  VR: -{formatCurrency(mealExpensesSum + mealCommitmentsInCycle)}
+                </span>
+              </>
+            )}
           </span>
           <div className="flex items-center gap-2">
-            {creditCommitmentsInCycle > 0 && (
+            {toCents(totalCommittedInCycle) > 0 && (
               <span className="font-semibold text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30 px-3 py-1 rounded-full text-xs border border-purple-100 dark:border-purple-800/30 flex items-center gap-1">
-                <Layers size={12} /> {formatCurrency(creditCommitmentsInCycle)} em parcelas
+                <Layers size={12} /> {formatCurrency(totalCommittedInCycle)} comprometido
               </span>
             )}
-            {totalExtraIncomeSum > 0 && (
+            {toCents(totalExtraIncomeSum) > 0 && (
               <span className="font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30 px-3 py-1 rounded-full text-xs border border-emerald-100 dark:border-emerald-800/30 flex items-center gap-1">
                 ＋{formatCurrency(totalExtraIncomeSum)}
               </span>
             )}
             <span className="font-semibold text-gray-800 dark:text-gray-200 bg-gray-100 dark:bg-gray-800 px-3 py-1 rounded-full text-xs">
-              {closingDay ? `Fecha dia ${closingDay}` : 'Mês Civil'}
+              {closingDay && closingDay !== 1 ? `Fecha dia ${closingDay}` : 'Mês Civil'}
             </span>
           </div>
         </div>
@@ -167,7 +187,11 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
           <AlertTriangle className="text-red-500 dark:text-red-400 shrink-0 mt-0.5" size={20} />
           <div>
             <h4 className="text-sm font-bold text-red-800 dark:text-red-400">Cuidado!</h4>
-            <p className="text-xs text-red-600 dark:text-red-300 mt-1 font-medium">Você estourou seu orçamento e está gastando o dinheiro que havia separado para economizar.</p>
+            <p className="text-xs text-red-600 dark:text-red-300 mt-1 font-medium">
+              {hasMeal && toCents(totalAvailableWithMeal) >= 0 && isCreditNegative
+                ? `Você estourou o saldo livre do Cartão/Ciclo (${formatCurrency(availableOverall)}) e está consumindo sua Meta de Economia (o saldo do VR não cobre gastos fora do benefício).`
+                : 'Você estourou seu orçamento e está gastando o dinheiro que havia separado para economizar.'}
+            </p>
           </div>
         </div>
       )}

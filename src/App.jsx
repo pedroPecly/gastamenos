@@ -55,7 +55,7 @@ function App() {
           </div>
         </main>
 
-        {/* FAB */}
+        {/* Botão de Ação Flutuante */}
         <button 
           onClick={() => setIsExpenseModalOpen(true)}
           className="fixed bottom-8 right-6 md:right-12 xl:right-auto xl:left-[calc(50%+400px)] z-10 p-4 bg-blue-600 text-white rounded-full shadow-[0_8px_16px_rgba(37,99,235,0.4)] hover:bg-blue-700 hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center"
@@ -63,7 +63,7 @@ function App() {
           <Plus size={32} strokeWidth={2.5} />
         </button>
 
-        {/* Modals */}
+        {/* Modais */}
         <InitialSetupModal 
           key={isIncomeModalOpen ? 'open' : 'closed'}
           isOpen={isIncomeModalOpen} 

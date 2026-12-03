@@ -1,12 +1,6 @@
 import { Trash2, CreditCard, Utensils } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
-
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL'
-  }).format(value);
-};
+import { formatCurrency } from '../utils/money';
 
 export default function TransactionItem({ transaction, isPassed, isIncome }) {
   const { deleteExpense, deleteExtraIncome } = useFinance();

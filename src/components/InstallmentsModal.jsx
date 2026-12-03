@@ -5,15 +5,14 @@ import {
   CalendarCheck, ArrowRight, Flag, Calculator
 } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
-import { formatCycleId, getEndCycleId } from '../utils/dateEngine';
+import {
+  formatCycleId,
+  getEndCycleId,
+  getCycleDifference,
+  getInstallmentScheduleCents
+} from '../utils/dateEngine';
+import { formatCurrency, toCents, fromCents, roundCurrency } from '../utils/money';
 import CurrencyInput from './CurrencyInput';
-
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL'
-  }).format(value || 0);
-};
 
 export default function InstallmentsModal({ isOpen, onClose }) {
   const { 
@@ -22,21 +21,24 @@ export default function InstallmentsModal({ isOpen, onClose }) {
     totalFutureInstallmentDebt, 
     selectedCycleId,
     addInstallment,
-    deleteInstallment 
+    deleteInstallment,
+    stopRecurringInstallment
   } = useFinance();
 
   const [isAdding, setIsAdding] = useState(false);
   const [description, setDescription] = useState('');
-  const [type, setType] = useState('installment'); // 'single' | 'installment' | 'recurring'
-  const [source, setSource] = useState('credit'); // 'credit' | 'meal'
-  const [amountMode, setAmountMode] = useState('total'); // 'total' | 'installment'
+  const [type, setType] = useState('installment'); // 'single' (1x) | 'installment' (parcelada) | 'recurring' (conta fixa)
+  const [source, setSource] = useState('credit'); // 'credit' (cartão) | 'meal' (VR)
+  const [amountMode, setAmountMode] = useState('total'); // 'total' (valor total) | 'installment' (valor da parcela)
   const [amount, setAmount] = useState('');
-  const [installmentCount, setInstallmentCount] = useState(12);
+  const [preservedTotalAmount, setPreservedTotalAmount] = useState(null);
+  const [installmentCountInput, setInstallmentCountInput] = useState('12');
   const [customStartCycle, setCustomStartCycle] = useState('');
-  const [filterTab, setFilterTab] = useState('current'); // 'current' | 'all' | 'finished'
+  const [filterTab, setFilterTab] = useState('current'); // 'current' (neste mês) | 'all' (todos) | 'finished' (quitados)
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
 
   const effectiveStartCycle = customStartCycle || selectedCycleId;
+  const parsedInstallmentCount = Math.min(72, Math.max(1, parseInt(installmentCountInput, 10) || 1));
 
   const handleResetForm = () => {
     setIsAdding(false);
@@ -45,19 +47,26 @@ export default function InstallmentsModal({ isOpen, onClose }) {
     setSource('credit');
     setAmountMode('total');
     setAmount('');
-    setInstallmentCount(12);
+    setPreservedTotalAmount(null);
+    setInstallmentCountInput('12');
     setCustomStartCycle('');
   };
 
   const handleToggleAmountMode = (newMode) => {
     if (newMode === amountMode) return;
     const num = Number(amount);
-    const count = Math.max(1, parseInt(installmentCount, 10) || 1);
+    const count = parsedInstallmentCount;
     if (num > 0) {
       if (newMode === 'installment') {
-        setAmount((num / count).toFixed(2));
+        setPreservedTotalAmount(amount);
+        setAmount(fromCents(Math.round(toCents(num) / count)).toFixed(2));
       } else {
-        setAmount((num * count).toFixed(2));
+        if (preservedTotalAmount !== null) {
+          setAmount(preservedTotalAmount);
+          setPreservedTotalAmount(null);
+        } else {
+          setAmount(fromCents(toCents(num) * count).toFixed(2));
+        }
       }
     }
     setAmountMode(newMode);
@@ -69,17 +78,18 @@ export default function InstallmentsModal({ isOpen, onClose }) {
     if (!description.trim() || rawVal <= 0) return;
 
     let finalTotalAmount, finalInstallmentAmount;
-    if (type === 'recurring' || type === 'single') {
-      finalTotalAmount = Math.round(rawVal * 100) / 100;
+    if (type === 'recurring' || type === 'single' || parsedInstallmentCount === 1) {
+      finalTotalAmount = roundCurrency(rawVal);
       finalInstallmentAmount = finalTotalAmount;
     } else {
-      const count = Math.max(1, parseInt(installmentCount, 10) || 1);
+      const count = parsedInstallmentCount;
       if (amountMode === 'total') {
-        finalTotalAmount = Math.round(rawVal * 100) / 100;
-        finalInstallmentAmount = Math.round((rawVal / count) * 100) / 100;
+        finalTotalAmount = roundCurrency(rawVal);
+        const schedule = getInstallmentScheduleCents(finalTotalAmount, count);
+        finalInstallmentAmount = fromCents(schedule[0]);
       } else {
-        finalInstallmentAmount = Math.round(rawVal * 100) / 100;
-        finalTotalAmount = Math.round(rawVal * count * 100) / 100;
+        finalInstallmentAmount = roundCurrency(rawVal);
+        finalTotalAmount = fromCents(toCents(rawVal) * count);
       }
     }
 
@@ -87,7 +97,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
       description: description.trim(),
       totalAmount: finalTotalAmount,
       installmentAmount: finalInstallmentAmount,
-      installmentCount: type === 'recurring' ? null : (type === 'single' ? 1 : Math.max(1, parseInt(installmentCount, 10) || 1)),
+      installmentCount: type === 'recurring' ? null : (type === 'single' ? 1 : parsedInstallmentCount),
       isRecurring: type === 'recurring',
       source,
       startCycleId: effectiveStartCycle
@@ -121,25 +131,34 @@ export default function InstallmentsModal({ isOpen, onClose }) {
   // Cálculos dinâmicos em tempo real para o formulário
   const previewData = useMemo(() => {
     const rawVal = Number(amount) || 0;
-    const count = type === 'single' ? 1 : Math.max(1, parseInt(installmentCount, 10) || 1);
+    const count = type === 'single' ? 1 : parsedInstallmentCount;
     const endCycleId = getEndCycleId(effectiveStartCycle, count);
 
-    const calculatedTotal = (type === 'recurring' || type === 'single')
-      ? rawVal
-      : (amountMode === 'total' ? rawVal : rawVal * count);
+    const calculatedTotal = (type === 'recurring' || type === 'single' || count === 1)
+      ? roundCurrency(rawVal)
+      : (amountMode === 'total' ? roundCurrency(rawVal) : fromCents(toCents(rawVal) * count));
 
-    const calculatedInstallment = (type === 'recurring' || type === 'single')
-      ? rawVal
-      : (amountMode === 'total' ? (count > 0 ? rawVal / count : 0) : rawVal);
+    const schedule = (type === 'installment' && count > 1)
+      ? getInstallmentScheduleCents(calculatedTotal, count)
+      : [toCents(calculatedTotal)];
+    const firstInstallment = fromCents(schedule[0] ?? 0);
+    const lastInstallment = fromCents(schedule[schedule.length - 1] ?? 0);
+
+    const calculatedInstallment = (type === 'recurring' || type === 'single' || count === 1)
+      ? roundCurrency(rawVal)
+      : (amountMode === 'total' ? firstInstallment : roundCurrency(rawVal));
 
     return {
       calculatedTotal,
       calculatedInstallment,
+      firstInstallment,
+      lastInstallment,
+      hasRemainderSplit: firstInstallment !== lastInstallment,
       startCycleFormatted: formatCycleId(effectiveStartCycle),
       endCycleFormatted: formatCycleId(endCycleId),
       count
     };
-  }, [amount, installmentCount, amountMode, type, effectiveStartCycle]);
+  }, [amount, parsedInstallmentCount, amountMode, type, effectiveStartCycle]);
 
   // Contagens para as abas
   const activeInCycleCount = useMemo(() => {
@@ -177,7 +196,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4">
       <div className="bg-white dark:bg-gray-900 w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl transform transition-transform animate-slide-up flex flex-col max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-800">
 
-        {/* Sticky Header */}
+        {/* Cabeçalho Fixo */}
         <div className="flex justify-between items-center p-6 sm:p-8 pb-5 shrink-0 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-2xl">
@@ -200,7 +219,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
           </button>
         </div>
 
-        {/* Scrollable Body */}
+        {/* Corpo com Rolagem */}
         <div className="overflow-y-auto p-6 sm:p-8 pt-6 flex-1 space-y-6">
 
           {/* Cards de Resumo */}
@@ -225,7 +244,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 {formatCurrency(totalFutureInstallmentDebt)}
               </span>
               <span className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
-                Soma de todas as parcelas pendentes (a partir deste mês)
+                Soma das parcelas restantes nos próximos meses
               </span>
             </div>
           </div>
@@ -264,7 +283,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                     type="button"
                     onClick={() => {
                       setType('installment');
-                      if (installmentCount < 2) setInstallmentCount(2);
+                      if (parsedInstallmentCount < 2) {
+                        setInstallmentCountInput('2');
+                        setPreservedTotalAmount(null);
+                      }
                     }}
                     className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
                       type === 'installment'
@@ -309,7 +331,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 </div>
 
                 {/* Modo de Entrada de Valor (Total vs Parcela) */}
-                {type === 'installment' && installmentCount > 1 && (
+                {type === 'installment' && parsedInstallmentCount > 1 && (
                   <div className="space-y-2">
                     <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                       Como deseja informar o valor?
@@ -348,7 +370,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                   <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
                     {type === 'recurring'
                       ? 'Valor Mensal da Conta'
-                      : type === 'single' || installmentCount === 1
+                      : type === 'single' || parsedInstallmentCount === 1
                         ? 'Valor da Compra (1x)'
                         : (amountMode === 'total' ? 'Valor Total da Compra' : 'Valor de Cada Parcela')}
                   </label>
@@ -356,7 +378,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                     <span className="absolute left-3.5 top-3 text-gray-400 font-semibold text-sm">R$</span>
                     <CurrencyInput
                       value={amount}
-                      onChange={setAmount}
+                      onChange={(val) => {
+                        setAmount(val);
+                        setPreservedTotalAmount(null);
+                      }}
                       placeholder="0,00"
                       className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 pl-10 text-base font-bold text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-purple-500"
                       required
@@ -376,8 +401,25 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                           type="number"
                           min="1"
                           max="72"
-                          value={installmentCount}
-                          onChange={(e) => setInstallmentCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                          value={installmentCountInput}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            if (raw === '') {
+                              setInstallmentCountInput('');
+                              if (amountMode === 'installment') setPreservedTotalAmount(null);
+                              return;
+                            }
+                            const n = parseInt(raw, 10);
+                            if (!Number.isNaN(n)) {
+                              setInstallmentCountInput(String(Math.min(72, Math.max(1, n))));
+                              if (amountMode === 'installment') setPreservedTotalAmount(null);
+                            }
+                          }}
+                          onBlur={() => {
+                            if (installmentCountInput === '' || parseInt(installmentCountInput, 10) < 1) {
+                              setInstallmentCountInput('1');
+                            }
+                          }}
                           className="w-16 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-1.5 text-center font-bold text-sm text-purple-900 dark:text-purple-200 outline-none focus:ring-2 focus:ring-purple-500"
                         />
                         <span className="text-xs font-bold text-gray-500">x</span>
@@ -390,9 +432,12 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                         <button
                           key={num}
                           type="button"
-                          onClick={() => setInstallmentCount(num)}
+                          onClick={() => {
+                            setInstallmentCountInput(String(num));
+                            if (amountMode === 'installment') setPreservedTotalAmount(null);
+                          }}
                           className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                            installmentCount === num
+                            parsedInstallmentCount === num && installmentCountInput !== ''
                               ? 'bg-purple-600 text-white shadow-sm'
                               : 'bg-white dark:bg-gray-800 text-purple-700 dark:text-purple-300 border border-purple-100 dark:border-purple-800/60 hover:bg-purple-50 dark:hover:bg-purple-900/30'
                           }`}
@@ -408,12 +453,12 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 <div className="space-y-1.5">
                   <div className="flex justify-between items-center">
                     <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      {type === 'single' || (type === 'installment' && installmentCount === 1)
+                      {type === 'single' || (type === 'installment' && parsedInstallmentCount === 1)
                         ? 'Mês da Cobrança'
                         : 'Mês da 1ª Parcela (Início)'}
                     </label>
                     <span className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">
-                      {type === 'single' || (type === 'installment' && installmentCount === 1)
+                      {type === 'single' || (type === 'installment' && parsedInstallmentCount === 1)
                         ? 'Diluído nas semanas do mês escolhido'
                         : 'Começa no mês registrado'}
                     </span>
@@ -445,8 +490,12 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                         {type === 'single' || (type === 'installment' && previewData.count === 1) ? (
                           `Cobrança única de ${formatCurrency(previewData.calculatedTotal)} em ${previewData.startCycleFormatted} (diluída nas semanas)`
                         ) : type === 'installment' ? (
-                          amountMode === 'total' 
-                            ? `Cálculo: ${installmentCount}x de ${formatCurrency(previewData.calculatedInstallment)} /mês`
+                          amountMode === 'total'
+                            ? (
+                              previewData.hasRemainderSplit
+                                ? `${previewData.count}x de ${formatCurrency(previewData.firstInstallment)} /mês (ajuste final de ${formatCurrency(previewData.lastInstallment)} • Total ${formatCurrency(previewData.calculatedTotal)})`
+                                : `Cálculo: ${previewData.count}x de ${formatCurrency(previewData.calculatedInstallment)} /mês`
+                            )
                             : `Total Calculado: ${formatCurrency(previewData.calculatedTotal)}`
                         ) : (
                           `Custo mensal fixo: ${formatCurrency(previewData.calculatedInstallment)}`
@@ -598,9 +647,17 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 const isActive = cycleInfo.isActive;
                 const isFuture = cycleInfo.status === 'future';
                 const isSingle = !item.isRecurring && item.installmentCount === 1;
+                const canStopRecurring =
+                  item.isRecurring &&
+                  cycleInfo.isActive &&
+                  getCycleDifference(item.startCycleId, selectedCycleId) > 0;
 
-                const percentPaid = item.installmentCount 
-                  ? Math.min(100, Math.round(((cycleInfo.current - 1) / item.installmentCount) * 100))
+                const percentPaid = item.installmentCount
+                  ? (isPaid
+                    ? 100
+                    : isActive
+                      ? Math.min(100, Math.round((cycleInfo.current / item.installmentCount) * 100))
+                      : 0)
                   : 0;
 
                 return (
@@ -623,10 +680,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                             <SourceIcon size={10} /> {sourceName}
                           </span>
 
-                          {/* Status Pills */}
+                          {/* Indicadores de Status */}
                           {isPaid && (
                             <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-                              <CheckCircle2 size={11} /> Quitado
+                              <CheckCircle2 size={11} /> {item.isRecurring ? 'Encerrada' : 'Quitado'}
                             </span>
                           )}
                           {isFuture && (
@@ -641,7 +698,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                           )}
                           {isActive && !isSingle && cycleInfo.isLastInstallment && (
                             <span className="text-[10px] bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-                              <Flag size={11} /> Última Parcela!
+                              <Flag size={11} /> {item.isRecurring ? 'Último Mês Ativo' : 'Última Parcela!'}
                             </span>
                           )}
                         </div>
@@ -649,8 +706,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                         {/* Mês de Início Organizado */}
                         <p className="text-xs text-gray-400 dark:text-gray-500 mt-1 flex items-center gap-1">
                           <Calendar size={12} className="text-gray-400" />
-                          {item.isRecurring 
-                            ? 'Conta fixa mensal contínua' 
+                          {item.isRecurring
+                            ? (cycleInfo.isEndedRecurring
+                              ? `Conta fixa (${cycleInfo.startCycleFormatted} até ${cycleInfo.endCycleFormatted})`
+                              : 'Conta fixa mensal contínua')
                             : isSingle
                               ? `Compra em 1x em ${cycleInfo.startCycleFormatted || item.startCycleId}`
                               : `Início em ${cycleInfo.startCycleFormatted || item.startCycleId} (${item.installmentCount} parcelas)`}
@@ -660,7 +719,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       {/* Valor do Mês */}
                       <div className="text-right shrink-0">
                         <span className="text-sm font-bold text-gray-900 dark:text-white block">
-                          {formatCurrency(item.installmentAmount)}
+                          {formatCurrency(isActive ? cycleInfo.amount : item.installmentAmount)}
                           <span className="text-xs font-normal text-gray-400 dark:text-gray-500">{isSingle ? ' (1x)' : ' /mês'}</span>
                         </span>
                         {!item.isRecurring && (
@@ -686,7 +745,13 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       <div>
                         <div className="flex justify-between text-[11px] text-gray-400 dark:text-gray-500 font-medium mb-1.5">
                           <span>Progresso da quitação</span>
-                          <span>{percentPaid}% pago</span>
+                          <span>
+                            {isPaid
+                              ? '100% quitado'
+                              : isFuture
+                                ? '0% lançado'
+                                : `${percentPaid}% lançado (${cycleInfo.current}/${item.installmentCount})`}
+                          </span>
                         </div>
                         <div className="w-full bg-gray-100 dark:bg-gray-700 rounded-full h-2 overflow-hidden">
                           <div
@@ -708,7 +773,9 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                             {isSingle ? 'Mês da Cobrança' : 'Previsão de Término'}
                           </span>
                           <span className="font-bold text-sm">
-                            {item.isRecurring ? 'Sem data de término (Conta Contínua)' : cycleInfo.endCycleFormatted}
+                            {item.isRecurring
+                              ? (cycleInfo.isEndedRecurring ? cycleInfo.endCycleFormatted : 'Sem data de término (Conta Contínua)')
+                              : cycleInfo.endCycleFormatted}
                           </span>
                         </div>
                       </div>
@@ -731,7 +798,15 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                                     : `Restam ${cycleInfo.remainingAfterThisCycle} parcelas após este mês`)}
                           </span>
                         ) : (
-                          <span className="text-[11px] text-purple-600 dark:text-purple-400">Recorrente todo mês</span>
+                          <span className="text-[11px] text-purple-600 dark:text-purple-400">
+                            {cycleInfo.isEndedRecurring
+                              ? (isPaid
+                                ? 'Assinatura encerrada'
+                                : cycleInfo.isLastInstallment
+                                  ? 'Último mês ativo antes do encerramento'
+                                  : `Encerra após ${cycleInfo.endCycleFormatted}`)
+                              : 'Recorrente todo mês'}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -746,26 +821,43 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                             <span>Neste mês: <strong className="text-purple-700 dark:text-purple-300">{isActive ? formatCurrency(cycleInfo.amount) : 'R$ 0,00'}</strong></span>
                           </>
                         ) : (
-                          <span>Custo fixo lançado todo mês</span>
+                          <span>
+                            {isPaid
+                              ? 'Encerrada neste ciclo (histórico preservado)'
+                              : 'Custo fixo lançado todo mês'}
+                          </span>
                         )}
                       </div>
 
                       <button
                         onClick={() => setDeleteConfirmId(item.id)}
                         className="p-1.5 text-gray-400 hover:text-red-500 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 active:scale-95 transition-colors"
-                        title="Excluir este contrato"
+                        title="Excluir ou encerrar este contrato"
                       >
                         <Trash2 size={16} />
                       </button>
                     </div>
 
-                    {/* Confirmação de exclusão */}
+                    {/* Confirmação de exclusão / encerramento */}
                     {deleteConfirmId === item.id && (
-                      <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/40 rounded-xl flex items-center justify-between gap-3 mt-2">
+                      <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/40 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-2">
                         <span className="text-xs font-semibold text-red-800 dark:text-red-300">
-                          Excluir este parcelamento de todos os ciclos?
+                          {canStopRecurring
+                            ? `Deseja encerrar esta conta fixa a partir de ${formatCycleId(selectedCycleId)} (preservando os meses passados) ou excluir de todo o histórico?`
+                            : 'Excluir este lançamento de todos os ciclos?'}
                         </span>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2 shrink-0">
+                          {canStopRecurring && (
+                            <button
+                              onClick={() => {
+                                stopRecurringInstallment(item.id, selectedCycleId);
+                                setDeleteConfirmId(null);
+                              }}
+                              className="py-1 px-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-lg transition"
+                            >
+                              Encerrar neste mês
+                            </button>
+                          )}
                           <button
                             onClick={() => {
                               deleteInstallment(item.id);
@@ -773,7 +865,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                             }}
                             className="py-1 px-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg transition"
                           >
-                            Excluir
+                            {canStopRecurring ? 'Excluir tudo' : 'Excluir'}
                           </button>
                           <button
                             onClick={() => setDeleteConfirmId(null)}

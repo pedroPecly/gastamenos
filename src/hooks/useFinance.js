@@ -1,7 +1,146 @@
 import { useState, useEffect, useMemo } from 'react';
-import { getCycleId, calculateCycleInfoFromId, calculateWeeklyData, getCurrentCycleId, getPreviousCycleId, getCycleDifference, getCycleInstallmentInfo } from '../utils/dateEngine';
+import {
+  getCycleId,
+  calculateCycleInfoFromId,
+  calculateWeeklyData,
+  getCurrentCycleId,
+  getPreviousCycleId,
+  getNextCycleId,
+  getCycleDifference,
+  getCycleInstallmentInfo,
+  getTransactionDateForWeek,
+  normalizeClosingDay
+} from '../utils/dateEngine';
+import { toCents, fromCents, roundCurrency } from '../utils/money';
 
 const STORAGE_KEY = '@financeApp:state';
+
+const hasOwnClosingDay = (setting) =>
+  Boolean(setting) && Object.prototype.hasOwnProperty.call(setting, 'closingDay');
+
+const hasOwnInitialMeal = (setting) =>
+  Boolean(setting) &&
+  Object.prototype.hasOwnProperty.call(setting, 'initialMealBalance') &&
+  setting.initialMealBalance !== undefined;
+
+const resolveClosingDayForCycle = (cycleSettings, targetCycleId) => {
+  const own = cycleSettings[targetCycleId];
+  if (hasOwnClosingDay(own)) {
+    return normalizeClosingDay(own.closingDay);
+  }
+  const pastIds = Object.keys(cycleSettings).sort().filter(id => id < targetCycleId);
+  if (pastIds.length > 0) {
+    const last = cycleSettings[pastIds[pastIds.length - 1]];
+    if (hasOwnClosingDay(last)) {
+      return normalizeClosingDay(last.closingDay);
+    }
+  }
+  return null;
+};
+
+const resolvePrevClosingDayForCycle = (cycleSettings, targetCycleId, currentResolvedClosing) => {
+  const prevId = getPreviousCycleId(targetCycleId);
+  const pastOrPrevIds = Object.keys(cycleSettings).sort().filter(id => id <= prevId);
+  if (pastOrPrevIds.length > 0) {
+    const nearestPrev = cycleSettings[pastOrPrevIds[pastOrPrevIds.length - 1]];
+    return hasOwnClosingDay(nearestPrev)
+      ? normalizeClosingDay(nearestPrev.closingDay)
+      : currentResolvedClosing;
+  }
+  return currentResolvedClosing;
+};
+
+const computeCycleMealFlowsCents = (cycleId, cycleSettings, expenses, extraIncome, installments) => {
+  const closing = resolveClosingDayForCycle(cycleSettings, cycleId);
+  const prevClosing = resolvePrevClosingDayForCycle(cycleSettings, cycleId, closing);
+  const cInfo = calculateCycleInfoFromId(cycleId, closing, prevClosing);
+
+  const mealExpCents = (expenses || [])
+    .filter(exp => {
+      if (exp.source !== 'meal') return false;
+      const d = new Date(exp.date);
+      const m = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      return m >= cInfo.start && m <= cInfo.end;
+    })
+    .reduce((acc, curr) => acc + toCents(curr.amount), 0);
+
+  const mealIncCents = (extraIncome || [])
+    .filter(inc => {
+      if (inc.source !== 'meal') return false;
+      const d = new Date(inc.date);
+      const m = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      return m >= cInfo.start && m <= cInfo.end;
+    })
+    .reduce((acc, curr) => acc + toCents(curr.amount), 0);
+
+  const mealCommCents = (installments || [])
+    .filter(inst => inst.source === 'meal')
+    .reduce((acc, inst) => {
+      const info = getCycleInstallmentInfo(inst, cycleId);
+      return info.isActive ? acc + toCents(info.amount) : acc;
+    }, 0);
+
+  return { mealExpCents, mealIncCents, mealCommCents };
+};
+
+const resolveInitialMealBalanceForCycle = (targetCycleId, cycleSettings, expenses, extraIncome, installments) => {
+  if (hasOwnInitialMeal(cycleSettings[targetCycleId])) {
+    return fromCents(toCents(cycleSettings[targetCycleId].initialMealBalance));
+  }
+
+  const anchorIds = Object.keys(cycleSettings)
+    .sort()
+    .filter(id => id < targetCycleId && hasOwnInitialMeal(cycleSettings[id]));
+
+  let startId;
+  let startCents;
+
+  if (anchorIds.length > 0) {
+    startId = anchorIds[anchorIds.length - 1];
+    startCents = toCents(cycleSettings[startId].initialMealBalance);
+  } else {
+    const mealIncomeCycleIds = (extraIncome || [])
+      .filter(inc => inc.source === 'meal')
+      .map(inc => {
+        const incDate = new Date(inc.date);
+        const provisionalId = getCycleId(incDate, null);
+        const closing = resolveClosingDayForCycle(cycleSettings, provisionalId);
+        return getCycleId(incDate, closing);
+      })
+      .filter(cid => cid < targetCycleId)
+      .sort();
+
+    if (mealIncomeCycleIds.length === 0) {
+      return 0;
+    }
+    startId = mealIncomeCycleIds[0];
+    startCents = 0;
+  }
+
+  if (getCycleDifference(startId, targetCycleId) > 240) {
+    return 0;
+  }
+
+  let cid = startId;
+  while (cid < targetCycleId) {
+    const { mealExpCents, mealIncCents, mealCommCents } = computeCycleMealFlowsCents(
+      cid,
+      cycleSettings,
+      expenses,
+      extraIncome,
+      installments
+    );
+    const endCents = startCents - mealExpCents - mealCommCents + mealIncCents;
+    cid = getNextCycleId(cid);
+    if (hasOwnInitialMeal(cycleSettings[cid])) {
+      startCents = toCents(cycleSettings[cid].initialMealBalance);
+    } else {
+      startCents = Math.max(0, endCents);
+    }
+  }
+
+  return fromCents(startCents);
+};
 
 export function useFinance() {
   const [state, setState] = useState(() => {
@@ -9,7 +148,7 @@ export function useFinance() {
     if (savedState) {
       const parsed = JSON.parse(savedState);
       
-      // Migration to cycleSettings
+      // Migração para cycleSettings
       if (parsed.monthlyIncome !== undefined && !parsed.cycleSettings) {
         const currentId = getCycleId(new Date(), parsed.closingDay);
         parsed.cycleSettings = {
@@ -49,11 +188,23 @@ export function useFinance() {
       }
       delete parsed.initialBankBalance;
 
+      // Migração: move initialMealBalance legado da raiz para o ciclo configurado mais antigo (evita vazamento retroativo)
+      const legacyMeal = roundCurrency(parsed.initialMealBalance || 0);
+      const hasAnyCycleMeal = Object.values(normalizedCycleSettings).some(s => hasOwnInitialMeal(s));
+      if (legacyMeal > 0 && !hasAnyCycleMeal) {
+        const sortedIds = Object.keys(normalizedCycleSettings).sort();
+        const anchorId = sortedIds.length > 0 ? sortedIds[0] : getCurrentCycleId(normalizedCycleSettings, new Date());
+        normalizedCycleSettings[anchorId] = {
+          ...(normalizedCycleSettings[anchorId] || {}),
+          initialMealBalance: legacyMeal
+        };
+      }
+      delete parsed.initialMealBalance;
+
       const normalizeSource = (src) => (src === 'meal' ? 'meal' : 'credit');
 
       return {
         ...parsed,
-        initialMealBalance: parsed.initialMealBalance || 0,
         expenses: (parsed.expenses || []).map(e => ({ ...e, source: normalizeSource(e.source) })),
         extraIncome: (parsed.extraIncome || []).map(i => ({ ...i, source: normalizeSource(i.source) })),
         pendingIncomes: parsed.pendingIncomes || [],
@@ -63,7 +214,6 @@ export function useFinance() {
       };
     }
     return {
-      initialMealBalance: 0,
       expenses: [],
       extraIncome: [],
       pendingIncomes: [],
@@ -82,46 +232,184 @@ export function useFinance() {
     const pastIds = sortedIds.filter(id => id < selectedCycleId);
     if (pastIds.length > 0) {
       const lastSettings = state.cycleSettings[pastIds[pastIds.length - 1]];
+      const hasClosing = hasOwnClosingDay(lastSettings);
       return {
         monthlyIncome: lastSettings.monthlyIncome,
         initialBill: 0,
         savingsGoal: lastSettings.savingsGoal,
-        closingDay: lastSettings.closingDay ?? null,
-        initialMealBalance: lastSettings.initialMealBalance
+        hasClosingDay: hasClosing,
+        closingDay: hasClosing ? normalizeClosingDay(lastSettings.closingDay) : null
       };
     }
-    return { monthlyIncome: 0, initialBill: 0, savingsGoal: 0, closingDay: null, initialMealBalance: undefined };
+    return {
+      monthlyIncome: 0,
+      initialBill: 0,
+      savingsGoal: 0,
+      hasClosingDay: false,
+      closingDay: null
+    };
   }, [state.cycleSettings, selectedCycleId]);
+
+  const resolvedInitialMealBalance = useMemo(
+    () =>
+      resolveInitialMealBalanceForCycle(
+        selectedCycleId,
+        state.cycleSettings,
+        state.expenses,
+        state.extraIncome,
+        state.installments
+      ),
+    [selectedCycleId, state.cycleSettings, state.expenses, state.extraIncome, state.installments]
+  );
 
   const currentSettings = useMemo(() => {
     const cycleSetting = state.cycleSettings[selectedCycleId] || {};
+    const resolvedClosingDay = hasOwnClosingDay(cycleSetting)
+      ? normalizeClosingDay(cycleSetting.closingDay)
+      : (fallbackSettings.hasClosingDay ? fallbackSettings.closingDay : null);
+
     return {
       monthlyIncome: cycleSetting.monthlyIncome ?? fallbackSettings.monthlyIncome ?? 0,
       initialBill: cycleSetting.initialBill ?? fallbackSettings.initialBill ?? 0,
       savingsGoal: cycleSetting.savingsGoal ?? fallbackSettings.savingsGoal ?? 0,
-      closingDay: cycleSetting.closingDay ?? fallbackSettings.closingDay ?? null,
-      initialMealBalance: cycleSetting.initialMealBalance ?? fallbackSettings.initialMealBalance ?? state.initialMealBalance ?? 0
+      closingDay: resolvedClosingDay,
+      initialMealBalance: resolvedInitialMealBalance
     };
-  }, [state.cycleSettings, selectedCycleId, fallbackSettings, state.initialMealBalance]);
+  }, [state.cycleSettings, selectedCycleId, fallbackSettings, resolvedInitialMealBalance]);
+
+  const prevCycleId = useMemo(() => getPreviousCycleId(selectedCycleId), [selectedCycleId]);
+
+  const prevClosingDay = useMemo(() => {
+    const pastOrPrevIds = Object.keys(state.cycleSettings).sort().filter(id => id <= prevCycleId);
+    if (pastOrPrevIds.length > 0) {
+      const nearestPrev = state.cycleSettings[pastOrPrevIds[pastOrPrevIds.length - 1]];
+      return hasOwnClosingDay(nearestPrev)
+        ? normalizeClosingDay(nearestPrev.closingDay)
+        : currentSettings.closingDay;
+    }
+    return currentSettings.closingDay;
+  }, [state.cycleSettings, prevCycleId, currentSettings.closingDay]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }, [state]);
 
-  const updateMonthlyIncome = (newIncome, newInitialBill = 0, newClosingDay = null, newSavingsGoal = 0, newBudgetMode = 'equal', newMealBalance = 0) => {
+  const updateMonthlyIncome = (newIncome, newInitialBill = 0, newClosingDay = null, newSavingsGoal = 0, newBudgetMode = 'equal', newMealBalance = 0, options = {}) => {
+    const { preserveMealBalance = false } = options;
+    const normalizedClosing = normalizeClosingDay(newClosingDay);
+    const roundedIncome = roundCurrency(newIncome);
+    const roundedInitialBill = roundCurrency(newInitialBill);
+    const roundedSavingsGoal = roundCurrency(newSavingsGoal);
+    const desiredCurrentMealCents = toCents(newMealBalance);
+
+    const now = new Date();
+    const nowMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const oldTodayId = getCurrentCycleId(state.cycleSettings, now);
+    const candidateInfo = calculateCycleInfoFromId(selectedCycleId, normalizedClosing, prevClosingDay, now);
+    const shouldReanchor = selectedCycleId === oldTodayId && nowMidnight > candidateInfo.end;
+
+    const buildCycleEntry = (targetCid, baseSettingsMap, expensesList, extraIncomeList, installmentsList) => {
+      const tempSettings = {
+        ...baseSettingsMap,
+        [targetCid]: {
+          ...(baseSettingsMap[targetCid] || {}),
+          closingDay: normalizedClosing
+        }
+      };
+
+      let initialMeal;
+      if (preserveMealBalance) {
+        initialMeal = resolveInitialMealBalanceForCycle(
+          targetCid,
+          tempSettings,
+          expensesList,
+          extraIncomeList,
+          installmentsList
+        );
+      } else {
+        const { mealExpCents, mealIncCents, mealCommCents } = computeCycleMealFlowsCents(
+          targetCid,
+          tempSettings,
+          expensesList,
+          extraIncomeList,
+          installmentsList
+        );
+        const impliedInitialMealCents =
+          desiredCurrentMealCents + mealExpCents + mealCommCents - mealIncCents;
+        initialMeal = fromCents(impliedInitialMealCents);
+      }
+
+      return {
+        monthlyIncome: roundedIncome,
+        initialBill: roundedInitialBill,
+        savingsGoal: roundedSavingsGoal,
+        closingDay: normalizedClosing,
+        initialMealBalance: initialMeal
+      };
+    };
+
+    if (shouldReanchor) {
+      const nextId = getNextCycleId(selectedCycleId);
+      const inCandidateRange = (isoDate) => {
+        const d = new Date(isoDate);
+        const m = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        return m >= candidateInfo.start && m <= candidateInfo.end;
+      };
+      const hasTxInOldRange =
+        state.expenses.some(e => inCandidateRange(e.date)) ||
+        state.extraIncome.some(i => inCandidateRange(i.date));
+
+      setSelectedCycleId(nextId);
+
+      setState((prevState) => {
+        const nextSettings = { ...prevState.cycleSettings };
+        if (!hasTxInOldRange && !prevState.cycleSettings[selectedCycleId]) {
+          nextSettings[nextId] = buildCycleEntry(
+            nextId,
+            nextSettings,
+            prevState.expenses,
+            prevState.extraIncome,
+            prevState.installments
+          );
+        } else {
+          nextSettings[selectedCycleId] = buildCycleEntry(
+            selectedCycleId,
+            nextSettings,
+            prevState.expenses,
+            prevState.extraIncome,
+            prevState.installments
+          );
+          if (!prevState.cycleSettings[nextId]) {
+            nextSettings[nextId] = buildCycleEntry(
+              nextId,
+              nextSettings,
+              prevState.expenses,
+              prevState.extraIncome,
+              prevState.installments
+            );
+          }
+        }
+        return {
+          ...prevState,
+          budgetMode: newBudgetMode,
+          cycleSettings: nextSettings
+        };
+      });
+      return;
+    }
+
     setState((prevState) => ({
       ...prevState,
-      initialMealBalance: newMealBalance,
       budgetMode: newBudgetMode,
       cycleSettings: {
         ...prevState.cycleSettings,
-        [selectedCycleId]: {
-          monthlyIncome: newIncome,
-          initialBill: newInitialBill,
-          savingsGoal: newSavingsGoal,
-          closingDay: newClosingDay,      // closingDay salvo por ciclo
-          initialMealBalance: newMealBalance
-        }
+        [selectedCycleId]: buildCycleEntry(
+          selectedCycleId,
+          prevState.cycleSettings,
+          prevState.expenses,
+          prevState.extraIncome,
+          prevState.installments
+        )
       }
     }));
   };
@@ -146,6 +434,7 @@ export function useFinance() {
     const newItems = Array.isArray(expenseData) ? expenseData : [expenseData];
     const preparedItems = newItems.map(expense => ({
       ...expense,
+      amount: roundCurrency(expense.amount),
       id: expense.id || crypto.randomUUID(),
       date: expense.targetDate || expense.date || new Date().toISOString(),
       source: expense.source === 'meal' ? 'meal' : 'credit' // Unificado para cartão/ciclo ou VR
@@ -181,6 +470,8 @@ export function useFinance() {
   const addInstallment = (installmentData) => {
     const newItem = {
       ...installmentData,
+      totalAmount: roundCurrency(installmentData.totalAmount),
+      installmentAmount: roundCurrency(installmentData.installmentAmount),
       source: installmentData.source === 'meal' ? 'meal' : 'credit',
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString()
@@ -198,6 +489,29 @@ export function useFinance() {
     }));
   };
 
+  const stopRecurringInstallment = (id, stopFromCycleId = selectedCycleId) => {
+    setState((prevState) => {
+      const list = prevState.installments || [];
+      const target = list.find((item) => item.id === id);
+      if (!target || !target.isRecurring) return prevState;
+
+      if (getCycleDifference(target.startCycleId, stopFromCycleId) <= 0) {
+        return {
+          ...prevState,
+          installments: list.filter((item) => item.id !== id)
+        };
+      }
+
+      const endCycleId = getPreviousCycleId(stopFromCycleId);
+      return {
+        ...prevState,
+        installments: list.map((item) =>
+          item.id === id ? { ...item, endCycleId } : item
+        )
+      };
+    });
+  };
+
   // ----- RECEITAS EXTRAS -----
 
   const addExtraIncome = (income) => {
@@ -207,6 +521,7 @@ export function useFinance() {
         ...prevState.extraIncome,
         {
           ...income,
+          amount: roundCurrency(income.amount),
           id: crypto.randomUUID(),
           date: income.targetDate || new Date().toISOString(),
           source: income.source === 'meal' ? 'meal' : 'credit'
@@ -231,6 +546,7 @@ export function useFinance() {
         ...prevState.pendingIncomes,
         {
           ...income,
+          amount: roundCurrency(income.amount),
           id: crypto.randomUUID(),
           date: income.date || new Date().toISOString()
         }
@@ -245,35 +561,7 @@ export function useFinance() {
     }));
   };
 
-  const receivePendingIncome = (id, targetWeek, targetSource = 'credit') => {
-    setState((prevState) => {
-      const pendingItem = prevState.pendingIncomes.find((item) => item.id === id);
-      if (!pendingItem) return prevState;
-
-      return {
-        ...prevState,
-        pendingIncomes: prevState.pendingIncomes.filter((item) => item.id !== id),
-        extraIncome: [
-          ...prevState.extraIncome,
-          {
-            description: pendingItem.description,
-            amount: pendingItem.amount,
-            weekNumber: targetWeek,
-            type: 'income',
-            source: targetSource === 'meal' ? 'meal' : 'credit',
-            id: crypto.randomUUID(),
-            date: new Date().toISOString()
-          }
-        ]
-      };
-    });
-  };
-
   // ----- MOTOR DO CICLO FINANCEIRO -----
-
-  const prevCycleId = useMemo(() => getPreviousCycleId(selectedCycleId), [selectedCycleId]);
-  const prevCycleSetting = state.cycleSettings[prevCycleId];
-  const prevClosingDay = prevCycleSetting?.closingDay ?? fallbackSettings.closingDay ?? currentSettings.closingDay;
 
   const cycleInfo = useMemo(() => {
     // Usa o closingDay específico deste ciclo e do ciclo anterior para fazer a transição perfeita de datas
@@ -309,34 +597,37 @@ export function useFinance() {
   }, [state.installments, selectedCycleId]);
 
   const creditCommitmentsInCycle = useMemo(() => {
-    return installmentsWithCycleInfo
+    const cents = installmentsWithCycleInfo
       .filter(inst => inst.source !== 'meal' && inst.cycleInfo.isActive)
-      .reduce((sum, inst) => sum + (inst.cycleInfo.amount || 0), 0);
+      .reduce((sum, inst) => sum + toCents(inst.cycleInfo.amount), 0);
+    return fromCents(cents);
   }, [installmentsWithCycleInfo]);
 
   const mealCommitmentsInCycle = useMemo(() => {
-    return installmentsWithCycleInfo
+    const cents = installmentsWithCycleInfo
       .filter(inst => inst.source === 'meal' && inst.cycleInfo.isActive)
-      .reduce((sum, inst) => sum + (inst.cycleInfo.amount || 0), 0);
+      .reduce((sum, inst) => sum + toCents(inst.cycleInfo.amount), 0);
+    return fromCents(cents);
   }, [installmentsWithCycleInfo]);
 
   const totalCommittedInCycle = useMemo(() => {
-    return installmentsWithCycleInfo
+    const cents = installmentsWithCycleInfo
       .filter(inst => inst.cycleInfo.isActive)
-      .reduce((sum, inst) => sum + (inst.cycleInfo.amount || 0), 0);
+      .reduce((sum, inst) => sum + toCents(inst.cycleInfo.amount), 0);
+    return fromCents(cents);
   }, [installmentsWithCycleInfo]);
 
   const totalFutureInstallmentDebt = useMemo(() => {
-    return (state.installments || []).reduce((sum, inst) => {
-      if (inst.isRecurring) return sum;
-      const diff = getCycleDifference(inst.startCycleId, selectedCycleId);
-      const paidCount = Math.max(0, Math.min(diff, inst.installmentCount));
-      const remainingCount = Math.max(0, inst.installmentCount - paidCount);
-      return sum + (remainingCount * inst.installmentAmount);
-    }, 0);
-  }, [state.installments, selectedCycleId]);
+    const cents = installmentsWithCycleInfo.reduce(
+      (sum, inst) => sum + toCents(inst.cycleInfo.futureDebt),
+      0
+    );
+    return fromCents(cents);
+  }, [installmentsWithCycleInfo]);
 
-  const netMealCycleBudget = Math.max(0, (currentSettings.initialMealBalance || 0) - mealCommitmentsInCycle);
+  const netMealCycleBudget = fromCents(
+    toCents(currentSettings.initialMealBalance) - toCents(mealCommitmentsInCycle)
+  );
 
   const weeklyData = useMemo(() => {
     return calculateWeeklyData({
@@ -350,41 +641,112 @@ export function useFinance() {
       fixedCommitments: creditCommitmentsInCycle,
       mealBalance: netMealCycleBudget
     });
-  }, [currentSettings, state.budgetMode, currentCycleExpenses, currentCycleExtraIncome, cycleInfo, creditCommitmentsInCycle, netMealCycleBudget]);
+  }, [
+    currentSettings.monthlyIncome,
+    currentSettings.initialBill,
+    currentSettings.savingsGoal,
+    state.budgetMode,
+    currentCycleExpenses,
+    currentCycleExtraIncome,
+    cycleInfo,
+    creditCommitmentsInCycle,
+    netMealCycleBudget
+  ]);
 
-  // ----- CÁLCULOS GERAIS -----
+  const receivePendingIncome = (id, targetWeek, targetSource = 'credit') => {
+    const targetWeekObj =
+      weeklyData.find(w => w.weekNumber === Number(targetWeek)) ||
+      weeklyData.find(w => w.status === 'current') ||
+      weeklyData[0];
+    const resolvedWeekNumber = targetWeekObj
+      ? targetWeekObj.weekNumber
+      : Number(targetWeek) || 1;
+    const txDate = targetWeekObj
+      ? getTransactionDateForWeek(targetWeekObj)
+      : new Date().toISOString();
+
+    setState((prevState) => {
+      const pendingItem = prevState.pendingIncomes.find((item) => item.id === id);
+      if (!pendingItem) return prevState;
+
+      return {
+        ...prevState,
+        pendingIncomes: prevState.pendingIncomes.filter((item) => item.id !== id),
+        extraIncome: [
+          ...prevState.extraIncome,
+          {
+            description: pendingItem.description,
+            amount: roundCurrency(pendingItem.amount),
+            weekNumber: resolvedWeekNumber,
+            type: 'income',
+            source: targetSource === 'meal' ? 'meal' : 'credit',
+            id: crypto.randomUUID(),
+            date: txDate
+          }
+        ]
+      };
+    });
+  };
+
+  // ----- CÁLCULOS GERAIS (EM CENTAVOS INTEIROS) -----
 
   // Filtramos os gastos e rendimentos apenas do cartão/ciclo (ignoramos vale refeição)
-  const totalExpensesCredit = currentCycleExpenses
+  const totalExpensesCreditCents = currentCycleExpenses
     .filter(e => e.source !== 'meal')
-    .reduce((acc, curr) => acc + curr.amount, 0);
+    .reduce((acc, curr) => acc + toCents(curr.amount), 0);
 
-  const totalExtraIncomeCredit = currentCycleExtraIncome
+  const totalExtraIncomeCreditCents = currentCycleExtraIncome
     .filter(i => i.source !== 'meal')
-    .reduce((acc, curr) => acc + curr.amount, 0);
+    .reduce((acc, curr) => acc + toCents(curr.amount), 0);
 
   // totalSpent: total de saídas do ciclo do cartão (gastos avulsos + fatura passada + parcelas do cartão - receitas extras no cartão)
-  const totalSpent = totalExpensesCredit + currentSettings.initialBill + creditCommitmentsInCycle - totalExtraIncomeCredit;
+  const totalSpentCents =
+    totalExpensesCreditCents +
+    toCents(currentSettings.initialBill) +
+    toCents(creditCommitmentsInCycle) -
+    totalExtraIncomeCreditCents;
 
   // availableOverall: renda livre após abater a fatura já liquidada e os compromissos
-  const rawAvailable = currentSettings.monthlyIncome - totalSpent;
-  const availableOverall = rawAvailable - currentSettings.savingsGoal;
-
-  // Economia Blindada
-  const safeSavings = Math.max(0, currentSettings.savingsGoal + Math.min(0, availableOverall));
-  const isSavingsCorroded = currentSettings.savingsGoal > 0 && safeSavings < currentSettings.savingsGoal;
+  const rawAvailableCents = toCents(currentSettings.monthlyIncome) - totalSpentCents;
+  const savingsGoalCents = toCents(currentSettings.savingsGoal);
+  const availableOverallCents = rawAvailableCents - savingsGoalCents;
 
   // ----- CÁLCULOS DO VALE REFEIÇÃO (VR) -----
-  const mealExpensesSum = currentCycleExpenses
+  const mealExpensesCents = currentCycleExpenses
     .filter(e => e.source === 'meal')
-    .reduce((acc, curr) => acc + curr.amount, 0);
+    .reduce((acc, curr) => acc + toCents(curr.amount), 0);
 
-  const mealIncomesSum = currentCycleExtraIncome
+  const mealIncomesCents = currentCycleExtraIncome
     .filter(i => i.source === 'meal')
-    .reduce((acc, curr) => acc + curr.amount, 0);
+    .reduce((acc, curr) => acc + toCents(curr.amount), 0);
 
-  const currentMealBalance = currentSettings.initialMealBalance - mealExpensesSum - mealCommitmentsInCycle + mealIncomesSum;
-  const totalAvailableWithMeal = availableOverall + currentMealBalance;
+  const mealCommitmentsCents = toCents(mealCommitmentsInCycle);
+  const currentMealBalanceCents =
+    toCents(currentSettings.initialMealBalance) -
+    mealExpensesCents -
+    mealCommitmentsCents +
+    mealIncomesCents;
+
+  const totalAvailableWithMealCents = availableOverallCents + currentMealBalanceCents;
+
+  // Economia Blindada com fungibilidade assimétrica do VR:
+  // VR positivo não protege gastos fora do benefício; VR negativo transborda para o orçamento geral.
+  const effectiveCreditAvailableCents =
+    availableOverallCents + Math.min(0, currentMealBalanceCents);
+  const safeSavingsCents = Math.max(
+    0,
+    savingsGoalCents + Math.min(0, effectiveCreditAvailableCents)
+  );
+  const isSavingsCorroded = savingsGoalCents > 0 && safeSavingsCents < savingsGoalCents;
+
+  const totalSpent = fromCents(totalSpentCents);
+  const availableOverall = fromCents(availableOverallCents);
+  const safeSavings = fromCents(safeSavingsCents);
+  const mealExpensesSum = fromCents(mealExpensesCents);
+  const mealIncomesSum = fromCents(mealIncomesCents);
+  const currentMealBalance = fromCents(currentMealBalanceCents);
+  const totalAvailableWithMeal = fromCents(totalAvailableWithMealCents);
+  const totalExtraIncomeCredit = fromCents(totalExtraIncomeCreditCents);
 
   return {
     monthlyIncome: currentSettings.monthlyIncome,
@@ -395,6 +757,8 @@ export function useFinance() {
     initialMealBalance: currentSettings.initialMealBalance,
     currentMealBalance,
     mealExpensesSum,
+    mealIncomesSum,
+    mealCommitmentsInCycle,
     availableOverall,
     totalAvailableWithMeal,
     safeSavings,
@@ -424,6 +788,7 @@ export function useFinance() {
     creditCommitmentsInCycle,
     addInstallment,
     deleteInstallment,
+    stopRecurringInstallment,
     deleteExpenseGroup
   };
 }

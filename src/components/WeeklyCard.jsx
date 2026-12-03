@@ -1,12 +1,6 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import TransactionItem from './TransactionItem';
-
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL'
-  }).format(value);
-};
+import { formatCurrency, toCents } from '../utils/money';
 
 const calculateProgress = (balance, budget) => {
   if (budget <= 0) return 0;
@@ -65,7 +59,7 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek }) {
     );
   }
 
-  const isNegative = balance < 0;
+  const isNegative = toCents(balance) < 0;
   const isWarning = balance > 0 && balance < budget * 0.2;
   const progress = calculateProgress(balance, budget);
   const isCurrent = status === 'current';
