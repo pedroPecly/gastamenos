@@ -262,9 +262,7 @@ export const calculateWeeklyData = ({
     const week = findWeek(expense.date);
     if (week) {
       week.expensesList.push(expense);
-      if (expense.source !== 'bank') {
-        week.totalSpent += expense.amount;
-      }
+      week.totalSpent += expense.amount;
     }
   });
 
@@ -272,9 +270,7 @@ export const calculateWeeklyData = ({
     const week = findWeek(income.date);
     if (week) {
       week.extraIncomeList.push(income);
-      if (income.source !== 'bank') {
-        week.totalExtraIncome += income.amount;
-      }
+      week.totalExtraIncome += income.amount;
     }
   });
 
@@ -407,9 +403,14 @@ export const getCycleInstallmentInfo = (installment, targetCycleId) => {
     const isFirst = diff === 0;
     const totalAmount = installment.totalAmount;
     const count = installment.installmentCount;
-    const base = Math.floor((totalAmount / count) * 100) / 100;
-    const remainder = Math.round((totalAmount - (base * count)) * 100) / 100;
-    const amount = isFirst ? Math.round((base + remainder) * 100) / 100 : base;
+    let amount;
+    if (count === 1) {
+      amount = totalAmount;
+    } else {
+      const base = Math.floor((totalAmount / count) * 100) / 100;
+      const remainder = Math.round((totalAmount - (base * count)) * 100) / 100;
+      amount = isFirst ? Math.round((base + remainder) * 100) / 100 : base;
+    }
 
     return {
       status: 'active',

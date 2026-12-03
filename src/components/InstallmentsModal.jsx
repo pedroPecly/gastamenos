@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { 
-  X, Layers, CreditCard, Landmark, Utensils, Trash2, Plus, 
+  X, Layers, CreditCard, Utensils, Trash2, Plus, 
   CheckCircle2, Info, Calendar, Clock, 
   CalendarCheck, ArrowRight, Flag, Calculator
 } from 'lucide-react';
@@ -27,8 +27,8 @@ export default function InstallmentsModal({ isOpen, onClose }) {
 
   const [isAdding, setIsAdding] = useState(false);
   const [description, setDescription] = useState('');
-  const [type, setType] = useState('installment'); // 'installment' | 'recurring'
-  const [source, setSource] = useState('credit'); // 'credit' | 'bank' | 'meal'
+  const [type, setType] = useState('installment'); // 'single' | 'installment' | 'recurring'
+  const [source, setSource] = useState('credit'); // 'credit' | 'meal'
   const [amountMode, setAmountMode] = useState('total'); // 'total' | 'installment'
   const [amount, setAmount] = useState('');
   const [installmentCount, setInstallmentCount] = useState(12);
@@ -69,7 +69,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
     if (!description.trim() || rawVal <= 0) return;
 
     let finalTotalAmount, finalInstallmentAmount;
-    if (type === 'recurring') {
+    if (type === 'recurring' || type === 'single') {
       finalTotalAmount = Math.round(rawVal * 100) / 100;
       finalInstallmentAmount = finalTotalAmount;
     } else {
@@ -87,7 +87,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
       description: description.trim(),
       totalAmount: finalTotalAmount,
       installmentAmount: finalInstallmentAmount,
-      installmentCount: type === 'recurring' ? null : parseInt(installmentCount, 10),
+      installmentCount: type === 'recurring' ? null : (type === 'single' ? 1 : Math.max(1, parseInt(installmentCount, 10) || 1)),
       isRecurring: type === 'recurring',
       source,
       startCycleId: effectiveStartCycle
@@ -121,14 +121,14 @@ export default function InstallmentsModal({ isOpen, onClose }) {
   // Cálculos dinâmicos em tempo real para o formulário
   const previewData = useMemo(() => {
     const rawVal = Number(amount) || 0;
-    const count = Math.max(1, parseInt(installmentCount, 10) || 1);
+    const count = type === 'single' ? 1 : Math.max(1, parseInt(installmentCount, 10) || 1);
     const endCycleId = getEndCycleId(effectiveStartCycle, count);
 
-    const calculatedTotal = type === 'recurring'
+    const calculatedTotal = (type === 'recurring' || type === 'single')
       ? rawVal
       : (amountMode === 'total' ? rawVal : rawVal * count);
 
-    const calculatedInstallment = type === 'recurring'
+    const calculatedInstallment = (type === 'recurring' || type === 'single')
       ? rawVal
       : (amountMode === 'total' ? (count > 0 ? rawVal / count : 0) : rawVal);
 
@@ -247,29 +247,43 @@ export default function InstallmentsModal({ isOpen, onClose }) {
               </div>
 
               <form onSubmit={handleCreate} className="space-y-4">
-                {/* Tipo: Compra Parcelada ou Conta Fixa Mensal */}
-                <div className="flex gap-2 p-1 bg-white dark:bg-gray-800 rounded-xl border border-purple-100 dark:border-purple-800/50">
+                {/* Tipo: Compra em 1x, Parcelada ou Conta Fixa Mensal */}
+                <div className="grid grid-cols-3 gap-1.5 p-1 bg-white dark:bg-gray-800 rounded-xl border border-purple-100 dark:border-purple-800/50">
                   <button
                     type="button"
-                    onClick={() => setType('installment')}
-                    className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${
+                    onClick={() => setType('single')}
+                    className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
+                      type === 'single'
+                        ? 'bg-purple-600 text-white shadow-sm'
+                        : 'text-gray-500 dark:text-gray-400'
+                    }`}
+                  >
+                    Compra em 1x
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setType('installment');
+                      if (installmentCount < 2) setInstallmentCount(2);
+                    }}
+                    className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
                       type === 'installment'
                         ? 'bg-purple-600 text-white shadow-sm'
                         : 'text-gray-500 dark:text-gray-400'
                     }`}
                   >
-                    Compra Parcelada (ex: 12x)
+                    Parcelada
                   </button>
                   <button
                     type="button"
                     onClick={() => setType('recurring')}
-                    className={`flex-1 py-2 rounded-lg text-xs font-bold transition-all ${
+                    className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
                       type === 'recurring'
                         ? 'bg-purple-600 text-white shadow-sm'
                         : 'text-gray-500 dark:text-gray-400'
                     }`}
                   >
-                    Conta Fixa Mensal (ex: Aluguel)
+                    Conta Fixa
                   </button>
                 </div>
 
@@ -282,14 +296,20 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                     type="text"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    placeholder={type === 'installment' ? 'Ex: Notebook Dell, Celular, Sofá...' : 'Ex: Aluguel, Netflix, Internet...'}
+                    placeholder={
+                      type === 'single'
+                        ? 'Ex: IPVA à vista, Seguro, Consulta, Compra 1x...'
+                        : type === 'installment'
+                          ? 'Ex: Notebook Dell, Celular, Sofá...'
+                          : 'Ex: Aluguel, Netflix, Internet...'
+                    }
                     className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-sm font-medium text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-purple-500"
                     required
                   />
                 </div>
 
                 {/* Modo de Entrada de Valor (Total vs Parcela) */}
-                {type === 'installment' && (
+                {type === 'installment' && installmentCount > 1 && (
                   <div className="space-y-2">
                     <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                       Como deseja informar o valor?
@@ -326,9 +346,11 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 {/* Input de Valor Principal */}
                 <div>
                   <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
-                    {type === 'recurring' 
-                      ? 'Valor Mensal da Conta' 
-                      : (amountMode === 'total' ? 'Valor Total da Compra' : 'Valor de Cada Parcela')}
+                    {type === 'recurring'
+                      ? 'Valor Mensal da Conta'
+                      : type === 'single' || installmentCount === 1
+                        ? 'Valor da Compra (1x)'
+                        : (amountMode === 'total' ? 'Valor Total da Compra' : 'Valor de Cada Parcela')}
                   </label>
                   <div className="relative">
                     <span className="absolute left-3.5 top-3 text-gray-400 font-semibold text-sm">R$</span>
@@ -352,10 +374,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       <div className="flex items-center gap-1.5">
                         <input
                           type="number"
-                          min="2"
+                          min="1"
                           max="72"
                           value={installmentCount}
-                          onChange={(e) => setInstallmentCount(Math.max(2, parseInt(e.target.value) || 2))}
+                          onChange={(e) => setInstallmentCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
                           className="w-16 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-1.5 text-center font-bold text-sm text-purple-900 dark:text-purple-200 outline-none focus:ring-2 focus:ring-purple-500"
                         />
                         <span className="text-xs font-bold text-gray-500">x</span>
@@ -364,7 +386,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
 
                     {/* Presets rápidos */}
                     <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                      {[2, 3, 4, 6, 10, 12, 18, 24].map((num) => (
+                      {[1, 2, 3, 4, 6, 10, 12, 18, 24].map((num) => (
                         <button
                           key={num}
                           type="button"
@@ -386,10 +408,14 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 <div className="space-y-1.5">
                   <div className="flex justify-between items-center">
                     <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      Mês da 1ª Parcela (Início)
+                      {type === 'single' || (type === 'installment' && installmentCount === 1)
+                        ? 'Mês da Cobrança'
+                        : 'Mês da 1ª Parcela (Início)'}
                     </label>
                     <span className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">
-                      Começa no mês registrado
+                      {type === 'single' || (type === 'installment' && installmentCount === 1)
+                        ? 'Diluído nas semanas do mês escolhido'
+                        : 'Começa no mês registrado'}
                     </span>
                   </div>
                   <div className="relative">
@@ -416,7 +442,9 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-purple-950 dark:text-purple-100 flex items-center gap-1.5">
                         <CheckCircle2 size={14} className="text-purple-600 dark:text-purple-400" />
-                        {type === 'installment' ? (
+                        {type === 'single' || (type === 'installment' && previewData.count === 1) ? (
+                          `Cobrança única de ${formatCurrency(previewData.calculatedTotal)} em ${previewData.startCycleFormatted} (diluída nas semanas)`
+                        ) : type === 'installment' ? (
                           amountMode === 'total' 
                             ? `Cálculo: ${installmentCount}x de ${formatCurrency(previewData.calculatedInstallment)} /mês`
                             : `Total Calculado: ${formatCurrency(previewData.calculatedTotal)}`
@@ -426,7 +454,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       </span>
                     </div>
 
-                    {type === 'installment' && (
+                    {type === 'installment' && previewData.count > 1 && (
                       <div className="pt-2 border-t border-purple-200/50 dark:border-purple-800/40 flex flex-wrap items-center justify-between text-xs text-purple-800 dark:text-purple-300 gap-1">
                         <span className="flex items-center gap-1">
                           <Calendar size={13} className="text-purple-500" />
@@ -447,7 +475,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                   <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
                     Onde é cobrado?
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setSource('credit')}
@@ -458,17 +486,6 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       }`}
                     >
                       <CreditCard size={14} /> Cartão
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSource('bank')}
-                      className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold border-2 transition-all ${
-                        source === 'bank'
-                          ? 'bg-white dark:bg-gray-700 border-blue-500 text-blue-600 dark:text-blue-300 shadow-sm'
-                          : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400'
-                      }`}
-                    >
-                      <Landmark size={14} /> Conta
                     </button>
                     <button
                       type="button"
@@ -572,15 +589,15 @@ export default function InstallmentsModal({ isOpen, onClose }) {
               </div>
             ) : (
               filteredInstallments.map((item) => {
-                const isBank = item.source === 'bank';
                 const isMeal = item.source === 'meal';
-                const SourceIcon = isBank ? Landmark : isMeal ? Utensils : CreditCard;
-                const sourceName = isBank ? 'Conta' : isMeal ? 'VR' : 'Cartão';
+                const SourceIcon = isMeal ? Utensils : CreditCard;
+                const sourceName = isMeal ? 'VR' : 'Cartão';
 
                 const { cycleInfo } = item;
                 const isPaid = cycleInfo.isPaid;
                 const isActive = cycleInfo.isActive;
                 const isFuture = cycleInfo.status === 'future';
+                const isSingle = !item.isRecurring && item.installmentCount === 1;
 
                 const percentPaid = item.installmentCount 
                   ? Math.min(100, Math.round(((cycleInfo.current - 1) / item.installmentCount) * 100))
@@ -617,7 +634,12 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                               <Clock size={11} /> Inicia no Futuro
                             </span>
                           )}
-                          {isActive && cycleInfo.isLastInstallment && (
+                          {isActive && isSingle && (
+                            <span className="text-[10px] bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                              <Flag size={11} /> Parcela Única (1x)
+                            </span>
+                          )}
+                          {isActive && !isSingle && cycleInfo.isLastInstallment && (
                             <span className="text-[10px] bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
                               <Flag size={11} /> Última Parcela!
                             </span>
@@ -629,7 +651,9 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                           <Calendar size={12} className="text-gray-400" />
                           {item.isRecurring 
                             ? 'Conta fixa mensal contínua' 
-                            : `Início em ${cycleInfo.startCycleFormatted || item.startCycleId} (${item.installmentCount} parcelas)`}
+                            : isSingle
+                              ? `Compra em 1x em ${cycleInfo.startCycleFormatted || item.startCycleId}`
+                              : `Início em ${cycleInfo.startCycleFormatted || item.startCycleId} (${item.installmentCount} parcelas)`}
                         </p>
                       </div>
 
@@ -637,22 +661,28 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       <div className="text-right shrink-0">
                         <span className="text-sm font-bold text-gray-900 dark:text-white block">
                           {formatCurrency(item.installmentAmount)}
-                          <span className="text-xs font-normal text-gray-400 dark:text-gray-500"> /mês</span>
+                          <span className="text-xs font-normal text-gray-400 dark:text-gray-500">{isSingle ? ' (1x)' : ' /mês'}</span>
                         </span>
                         {!item.isRecurring && (
                           <span className="text-[11px] font-semibold text-purple-600 dark:text-purple-400">
-                            {isActive 
-                              ? `Parcela ${cycleInfo.current} de ${item.installmentCount}`
-                              : isPaid 
-                                ? `${item.installmentCount} de ${item.installmentCount} pagas`
-                                : `Começa em ${cycleInfo.startCycleFormatted}`}
+                            {isSingle
+                              ? (isActive
+                                ? 'Cobrada neste mês'
+                                : isPaid
+                                  ? 'Quitada (1x)'
+                                  : `Agendada para ${cycleInfo.startCycleFormatted}`)
+                              : (isActive 
+                                ? `Parcela ${cycleInfo.current} de ${item.installmentCount}`
+                                : isPaid 
+                                  ? `${item.installmentCount} de ${item.installmentCount} pagas`
+                                  : `Começa em ${cycleInfo.startCycleFormatted}`)}
                           </span>
                         )}
                       </div>
                     </div>
 
-                    {/* Barra de Progresso (se parcelado) */}
-                    {!item.isRecurring && (
+                    {/* Barra de Progresso (se parcelado em 2x+) */}
+                    {!item.isRecurring && !isSingle && (
                       <div>
                         <div className="flex justify-between text-[11px] text-gray-400 dark:text-gray-500 font-medium mb-1.5">
                           <span>Progresso da quitação</span>
@@ -675,7 +705,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                         <CalendarCheck size={16} className="text-purple-600 dark:text-purple-400 shrink-0" />
                         <div>
                           <span className="text-purple-600 dark:text-purple-400 font-semibold block text-[10px] uppercase tracking-wider">
-                            Previsão de Término
+                            {isSingle ? 'Mês da Cobrança' : 'Previsão de Término'}
                           </span>
                           <span className="font-bold text-sm">
                             {item.isRecurring ? 'Sem data de término (Conta Contínua)' : cycleInfo.endCycleFormatted}
@@ -686,13 +716,19 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       <div className="text-right">
                         {!item.isRecurring ? (
                           <span className="text-[11px] font-medium text-purple-700 dark:text-purple-300">
-                            {isPaid 
-                              ? '🎉 Contrato quitado'
-                              : cycleInfo.isLastInstallment
-                                ? 'Último mês de cobrança!'
+                            {isSingle
+                              ? (isPaid
+                                ? '🎉 Compra quitada'
                                 : isFuture
                                   ? `Inicia em ${cycleInfo.startCycleFormatted}`
-                                  : `Restam ${cycleInfo.remainingAfterThisCycle} parcelas após este mês`}
+                                  : 'Cobrança única neste ciclo')
+                              : (isPaid 
+                                ? '🎉 Contrato quitado'
+                                : cycleInfo.isLastInstallment
+                                  ? 'Último mês de cobrança!'
+                                  : isFuture
+                                    ? `Inicia em ${cycleInfo.startCycleFormatted}`
+                                    : `Restam ${cycleInfo.remainingAfterThisCycle} parcelas após este mês`)}
                           </span>
                         ) : (
                           <span className="text-[11px] text-purple-600 dark:text-purple-400">Recorrente todo mês</span>

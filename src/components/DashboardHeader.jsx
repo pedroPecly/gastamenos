@@ -1,4 +1,4 @@
-import { Pencil, Calendar, AlertTriangle, PiggyBank, Landmark, ChevronLeft, ChevronRight, HandCoins, Utensils, Layers, CreditCard } from 'lucide-react';
+import { Pencil, Calendar, AlertTriangle, PiggyBank, ChevronLeft, ChevronRight, HandCoins, Utensils, Layers, CreditCard } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 
 const formatCurrency = (value) => {
@@ -17,8 +17,6 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
     cycleInfo,
     totalExtraIncomeSum,
     closingDay,
-    currentBankBalance,
-    initialBankBalance,
     currentMealBalance,
     initialMealBalance,
     mealExpensesSum,
@@ -66,15 +64,6 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
                 >
                   <Utensils size={14} className="text-orange-500" />
                   VR: {formatCurrency(currentMealBalance)}
-                </div>
-              )}
-              {(initialBankBalance > 0 || currentBankBalance !== 0) && (
-                <div 
-                  className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-blue-700 dark:text-blue-400 bg-blue-50/70 dark:bg-blue-900/30 w-fit px-2.5 py-1 rounded-lg border border-blue-100/50 dark:border-blue-800/30"
-                  title="Saldo em Conta Bancária"
-                >
-                  <Landmark size={14} className="text-blue-500" />
-                  Conta: {formatCurrency(currentBankBalance)}
                 </div>
               )}
               {pendingTotal > 0 && (

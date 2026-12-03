@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Wallet, X, PiggyBank, Landmark, Download, Upload, ShieldCheck, CreditCard, CalendarCog, FileSpreadsheet, Utensils, Sun, Moon } from 'lucide-react';
+import { Wallet, X, PiggyBank, Download, Upload, ShieldCheck, CreditCard, CalendarCog, FileSpreadsheet, Utensils, Sun, Moon } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 import CurrencyInput from './CurrencyInput';
 
@@ -22,7 +22,7 @@ function Section({ icon: Icon, iconColor, title, children }) {
 
 export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme }) {
   const {
-    monthlyIncome, initialBill, closingDay, savingsGoal, initialBankBalance,
+    monthlyIncome, initialBill, closingDay, savingsGoal,
     initialMealBalance,
     budgetMode, updateMonthlyIncome,
     cycleInfo, expenses, extraIncome
@@ -32,7 +32,6 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
   const [billInput, setBillInput] = useState(() => (initialBill > 0 ? String(initialBill) : ''));
   const [closingDayInput, setClosingDayInput] = useState(() => (closingDay ? String(closingDay) : ''));
   const [savingsInput, setSavingsInput] = useState(() => (savingsGoal > 0 ? String(savingsGoal) : ''));
-  const [bankBalanceInput, setBankBalanceInput] = useState(() => (initialBankBalance > 0 ? String(initialBankBalance) : ''));
   const [mealBalanceInput, setMealBalanceInput] = useState(() => (initialMealBalance > 0 ? String(initialMealBalance) : ''));
   const [budgetModeInput, setBudgetModeInput] = useState(() => budgetMode || 'equal');
   const fileInputRef = useRef(null);
@@ -47,7 +46,6 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
         Number(billInput), 
         closingDayInput ? Number(closingDayInput) : null,
         Number(savingsInput),
-        Number(bankBalanceInput),
         budgetModeInput,
         Number(mealBalanceInput)
       );
@@ -84,7 +82,7 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
       'Descrição': t.description,
       'Valor (R$)': t.amount,
       'Tipo': t._tipo,
-      'Origem': t.source === 'bank' ? 'Conta Bancária' : t.source === 'meal' ? 'Vale Refeição' : 'Cartão/Ciclo',
+      'Origem': t.source === 'meal' ? 'Vale Refeição' : 'Cartão/Ciclo',
       'Semana': t.weekNumber || '-'
     }));
 
@@ -211,26 +209,6 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
                   />
                 </div>
                 <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">Opcional. Quanto quer "blindar" do limite?</p>
-              </div>
-            </Section>
-
-            {/* Separador */}
-            <div className="border-t border-gray-100 dark:border-gray-800" />
-
-            {/* ═══════════════ SEÇÃO 2: CONTA BANCÁRIA ═══════════════ */}
-            <Section icon={Landmark} iconColor="bg-blue-600 dark:bg-blue-500" title="Conta Bancária">
-              <div>
-                <label className="block text-xs font-semibold text-blue-600 dark:text-blue-400 mb-1.5 uppercase tracking-wider">Saldo Guardado</label>
-                <div className="relative">
-                  <span className="absolute left-4 top-3.5 text-blue-400 dark:text-blue-500 font-semibold text-sm">R$</span>
-                  <CurrencyInput
-                    value={bankBalanceInput}
-                    onChange={setBankBalanceInput}
-                    className="w-full bg-blue-50/50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-900/30 rounded-xl p-3.5 pl-11 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none text-base font-semibold text-blue-700 dark:text-blue-300 placeholder-gray-300 dark:placeholder-gray-600"
-                    placeholder="0,00"
-                  />
-                </div>
-                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">Opcional. Dinheiro no banco, independente do cartão.</p>
               </div>
             </Section>
 

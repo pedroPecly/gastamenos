@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, TrendingDown, TrendingUp, CreditCard, Landmark, Utensils } from 'lucide-react';
+import { X, TrendingDown, TrendingUp, CreditCard, Utensils } from 'lucide-react';
 import CurrencyInput from './CurrencyInput';
 
 export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData }) {
@@ -7,7 +7,7 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [selectedWeek, setSelectedWeek] = useState(null);
-  const [source, setSource] = useState('credit'); // 'credit' | 'bank' | 'meal'
+  const [source, setSource] = useState('credit'); // 'credit' | 'meal'
 
   useEffect(() => {
     if (isOpen && weeklyData.length > 0 && !selectedWeek) {
@@ -153,12 +153,12 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
               </div>
             </div>
 
-            {/* Origem do Dinheiro (Cartão, Conta ou VR) */}
+            {/* Origem do Dinheiro (Cartão ou VR) */}
             <div>
               <label className={`block text-sm font-medium ${palette.labelColor} mb-2 ml-1`}>
                 {isIncome ? 'Destino do Dinheiro' : 'Origem do Pagamento'}
               </label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setSource('credit')}
@@ -170,18 +170,6 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
                 >
                   <CreditCard size={18} className="mb-1" />
                   <span className="truncate">Cartão</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSource('bank')}
-                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all ${
-                    source === 'bank'
-                      ? 'bg-blue-50 dark:bg-blue-900/30 border-blue-500 dark:border-blue-500 text-blue-700 dark:text-blue-400 shadow-sm dark:shadow-none'
-                      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50'
-                  }`}
-                >
-                  <Landmark size={18} className="mb-1" />
-                  <span className="truncate">Conta</span>
                 </button>
                 <button
                   type="button"

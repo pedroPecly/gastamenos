@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, HandCoins, CheckCircle2, Trash2, Plus, CreditCard, Landmark, Utensils } from 'lucide-react';
+import { X, HandCoins, CheckCircle2, Trash2, Plus, CreditCard, Utensils } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 import CurrencyInput from './CurrencyInput';
 
@@ -162,14 +162,6 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
                               title="Cartão/Ciclo"
                             >
                               <CreditCard size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setReceiveSource('bank')}
-                              className={`flex-1 flex justify-center py-1.5 rounded-md transition-colors ${receiveSource === 'bank' ? 'bg-white dark:bg-gray-700 shadow-sm text-blue-500' : 'text-gray-400'}`}
-                              title="Conta Bancária"
-                            >
-                              <Landmark size={14} />
                             </button>
                             <button
                               type="button"

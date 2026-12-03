@@ -38,19 +38,31 @@ export function useFinance() {
         delete parsed.closingDay;
       }
 
+      // Migração: remove initialBankBalance legado de cycleSettings e normaliza fontes 'bank' -> 'credit'
+      const normalizedCycleSettings = {};
+      for (const [id, settings] of Object.entries(parsed.cycleSettings || {})) {
+        if (settings && typeof settings === 'object') {
+          const rest = { ...settings };
+          delete rest.initialBankBalance;
+          normalizedCycleSettings[id] = rest;
+        }
+      }
+      delete parsed.initialBankBalance;
+
+      const normalizeSource = (src) => (src === 'meal' ? 'meal' : 'credit');
+
       return {
         ...parsed,
-        initialBankBalance: parsed.initialBankBalance || 0,
         initialMealBalance: parsed.initialMealBalance || 0,
-        extraIncome: parsed.extraIncome || [],
+        expenses: (parsed.expenses || []).map(e => ({ ...e, source: normalizeSource(e.source) })),
+        extraIncome: (parsed.extraIncome || []).map(i => ({ ...i, source: normalizeSource(i.source) })),
         pendingIncomes: parsed.pendingIncomes || [],
-        cycleSettings: parsed.cycleSettings || {},
-        installments: parsed.installments || [],
+        cycleSettings: normalizedCycleSettings,
+        installments: (parsed.installments || []).map(inst => ({ ...inst, source: normalizeSource(inst.source) })),
         budgetMode: parsed.budgetMode || 'equal'
       };
     }
     return {
-      initialBankBalance: 0,
       initialMealBalance: 0,
       expenses: [],
       extraIncome: [],
@@ -65,25 +77,22 @@ export function useFinance() {
     getCurrentCycleId(state.cycleSettings, new Date())
   );
 
-  const getFallbackSettings = (cycleSettings, targetId) => {
-    const sortedIds = Object.keys(cycleSettings).sort();
-    const pastIds = sortedIds.filter(id => id < targetId);
+  const fallbackSettings = useMemo(() => {
+    const sortedIds = Object.keys(state.cycleSettings).sort();
+    const pastIds = sortedIds.filter(id => id < selectedCycleId);
     if (pastIds.length > 0) {
-      const lastSettings = cycleSettings[pastIds[pastIds.length - 1]];
+      const lastSettings = state.cycleSettings[pastIds[pastIds.length - 1]];
       return {
         monthlyIncome: lastSettings.monthlyIncome,
         initialBill: 0,
         savingsGoal: lastSettings.savingsGoal,
         closingDay: lastSettings.closingDay ?? null,
-        initialBankBalance: lastSettings.initialBankBalance,
         initialMealBalance: lastSettings.initialMealBalance
       };
     }
-    return { monthlyIncome: 0, initialBill: 0, savingsGoal: 0, closingDay: null, initialBankBalance: undefined, initialMealBalance: undefined };
-  };
+    return { monthlyIncome: 0, initialBill: 0, savingsGoal: 0, closingDay: null, initialMealBalance: undefined };
+  }, [state.cycleSettings, selectedCycleId]);
 
-  const fallbackSettings = getFallbackSettings(state.cycleSettings, selectedCycleId);
-  
   const currentSettings = useMemo(() => {
     const cycleSetting = state.cycleSettings[selectedCycleId] || {};
     return {
@@ -91,19 +100,17 @@ export function useFinance() {
       initialBill: cycleSetting.initialBill ?? fallbackSettings.initialBill ?? 0,
       savingsGoal: cycleSetting.savingsGoal ?? fallbackSettings.savingsGoal ?? 0,
       closingDay: cycleSetting.closingDay ?? fallbackSettings.closingDay ?? null,
-      initialBankBalance: cycleSetting.initialBankBalance ?? fallbackSettings.initialBankBalance ?? state.initialBankBalance ?? 0,
       initialMealBalance: cycleSetting.initialMealBalance ?? fallbackSettings.initialMealBalance ?? state.initialMealBalance ?? 0
     };
-  }, [state.cycleSettings, selectedCycleId, fallbackSettings, state.initialBankBalance, state.initialMealBalance]);
+  }, [state.cycleSettings, selectedCycleId, fallbackSettings, state.initialMealBalance]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }, [state]);
 
-  const updateMonthlyIncome = (newIncome, newInitialBill = 0, newClosingDay = null, newSavingsGoal = 0, newBankBalance = 0, newBudgetMode = 'equal', newMealBalance = 0) => {
+  const updateMonthlyIncome = (newIncome, newInitialBill = 0, newClosingDay = null, newSavingsGoal = 0, newBudgetMode = 'equal', newMealBalance = 0) => {
     setState((prevState) => ({
       ...prevState,
-      initialBankBalance: newBankBalance,
       initialMealBalance: newMealBalance,
       budgetMode: newBudgetMode,
       cycleSettings: {
@@ -113,7 +120,6 @@ export function useFinance() {
           initialBill: newInitialBill,
           savingsGoal: newSavingsGoal,
           closingDay: newClosingDay,      // closingDay salvo por ciclo
-          initialBankBalance: newBankBalance,
           initialMealBalance: newMealBalance
         }
       }
@@ -142,7 +148,7 @@ export function useFinance() {
       ...expense,
       id: expense.id || crypto.randomUUID(),
       date: expense.targetDate || expense.date || new Date().toISOString(),
-      source: expense.source || 'credit' // Fallback para manter retrocompatibilidade
+      source: expense.source === 'meal' ? 'meal' : 'credit' // Unificado para cartão/ciclo ou VR
     }));
 
     setState((prevState) => ({
@@ -175,6 +181,7 @@ export function useFinance() {
   const addInstallment = (installmentData) => {
     const newItem = {
       ...installmentData,
+      source: installmentData.source === 'meal' ? 'meal' : 'credit',
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString()
     };
@@ -202,7 +209,7 @@ export function useFinance() {
           ...income,
           id: crypto.randomUUID(),
           date: income.targetDate || new Date().toISOString(),
-          source: income.source || 'credit'
+          source: income.source === 'meal' ? 'meal' : 'credit'
         }
       ]
     }));
@@ -253,7 +260,7 @@ export function useFinance() {
             amount: pendingItem.amount,
             weekNumber: targetWeek,
             type: 'income',
-            source: targetSource,
+            source: targetSource === 'meal' ? 'meal' : 'credit',
             id: crypto.randomUUID(),
             date: new Date().toISOString()
           }
@@ -303,13 +310,7 @@ export function useFinance() {
 
   const creditCommitmentsInCycle = useMemo(() => {
     return installmentsWithCycleInfo
-      .filter(inst => (inst.source || 'credit') === 'credit' && inst.cycleInfo.isActive)
-      .reduce((sum, inst) => sum + (inst.cycleInfo.amount || 0), 0);
-  }, [installmentsWithCycleInfo]);
-
-  const bankCommitmentsInCycle = useMemo(() => {
-    return installmentsWithCycleInfo
-      .filter(inst => inst.source === 'bank' && inst.cycleInfo.isActive)
+      .filter(inst => inst.source !== 'meal' && inst.cycleInfo.isActive)
       .reduce((sum, inst) => sum + (inst.cycleInfo.amount || 0), 0);
   }, [installmentsWithCycleInfo]);
 
@@ -353,13 +354,13 @@ export function useFinance() {
 
   // ----- CÁLCULOS GERAIS -----
 
-  // Filtramos os gastos e rendimentos apenas do cartão/ciclo (ignoramos conta e vale refeição)
+  // Filtramos os gastos e rendimentos apenas do cartão/ciclo (ignoramos vale refeição)
   const totalExpensesCredit = currentCycleExpenses
-    .filter(e => e.source !== 'bank' && e.source !== 'meal')
+    .filter(e => e.source !== 'meal')
     .reduce((acc, curr) => acc + curr.amount, 0);
 
   const totalExtraIncomeCredit = currentCycleExtraIncome
-    .filter(i => i.source !== 'bank' && i.source !== 'meal')
+    .filter(i => i.source !== 'meal')
     .reduce((acc, curr) => acc + curr.amount, 0);
 
   // totalSpent: total de saídas do ciclo do cartão (gastos avulsos + fatura passada + parcelas do cartão - receitas extras no cartão)
@@ -372,17 +373,6 @@ export function useFinance() {
   // Economia Blindada
   const safeSavings = Math.max(0, currentSettings.savingsGoal + Math.min(0, availableOverall));
   const isSavingsCorroded = currentSettings.savingsGoal > 0 && safeSavings < currentSettings.savingsGoal;
-
-  // ----- CÁLCULOS DA CONTA BANCÁRIA -----
-  const bankExpensesSum = currentCycleExpenses
-    .filter(e => e.source === 'bank')
-    .reduce((acc, curr) => acc + curr.amount, 0);
-
-  const bankIncomesSum = currentCycleExtraIncome
-    .filter(i => i.source === 'bank')
-    .reduce((acc, curr) => acc + curr.amount, 0);
-
-  const currentBankBalance = currentSettings.initialBankBalance - bankExpensesSum - bankCommitmentsInCycle + bankIncomesSum;
 
   // ----- CÁLCULOS DO VALE REFEIÇÃO (VR) -----
   const mealExpensesSum = currentCycleExpenses
@@ -401,9 +391,7 @@ export function useFinance() {
     initialBill: currentSettings.initialBill,
     savingsGoal: currentSettings.savingsGoal,
     closingDay: currentSettings.closingDay,
-    initialBankBalance: currentSettings.initialBankBalance,
     budgetMode: state.budgetMode,
-    currentBankBalance,
     initialMealBalance: currentSettings.initialMealBalance,
     currentMealBalance,
     mealExpensesSum,

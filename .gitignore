@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Markdown files (keep README.md)
+*.md
+!README.md
+

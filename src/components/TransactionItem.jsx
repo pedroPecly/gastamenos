@@ -1,4 +1,4 @@
-import { Trash2, CreditCard, Landmark, Utensils } from 'lucide-react';
+import { Trash2, CreditCard, Utensils } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 
 const formatCurrency = (value) => {
@@ -21,16 +21,13 @@ export default function TransactionItem({ transaction, isPassed, isIncome }) {
   };
 
   const formattedDate = new Date(transaction.date).toLocaleDateString('pt-BR');
-  const isBank = transaction.source === 'bank';
   const isMeal = transaction.source === 'meal';
 
-  const SourceIcon = isBank ? Landmark : isMeal ? Utensils : CreditCard;
-  const iconColor = isBank
-    ? 'text-blue-500 dark:text-blue-400'
-    : isMeal
-      ? 'text-orange-500 dark:text-orange-400'
-      : 'text-gray-400 dark:text-gray-500';
-  const sourceLabel = isBank ? 'Conta' : isMeal ? 'VR' : 'Cartão';
+  const SourceIcon = isMeal ? Utensils : CreditCard;
+  const iconColor = isMeal
+    ? 'text-orange-500 dark:text-orange-400'
+    : 'text-gray-400 dark:text-gray-500';
+  const sourceLabel = isMeal ? 'VR' : 'Cartão';
 
   if (isIncome) {
     return (
