@@ -2,7 +2,8 @@ import { useState, useMemo } from 'react';
 import { 
   X, Layers, CreditCard, Utensils, Trash2, Plus, 
   CheckCircle2, Info, Calendar, Clock, 
-  CalendarCheck, ArrowRight, Flag, Calculator
+  CalendarCheck, ArrowRight, Flag, Calculator,
+  TrendingDown, TrendingUp
 } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 import {
@@ -18,7 +19,9 @@ export default function InstallmentsModal({ isOpen, onClose }) {
   const { 
     installments, 
     totalCommittedInCycle, 
-    totalFutureInstallmentDebt, 
+    totalFutureInstallmentDebt,
+    totalMonthlyIncomeInCycle,
+    totalFutureInstallmentReceivable,
     selectedCycleId,
     addInstallment,
     deleteInstallment,
@@ -26,6 +29,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
   } = useFinance();
 
   const [isAdding, setIsAdding] = useState(false);
+  const [direction, setDirection] = useState('expense'); // 'expense' (saída) | 'income' (dinheiro extra)
   const [description, setDescription] = useState('');
   const [type, setType] = useState('installment'); // 'single' (1x) | 'installment' (parcelada) | 'recurring' (conta fixa)
   const [source, setSource] = useState('credit'); // 'credit' (cartão) | 'meal' (VR)
@@ -34,14 +38,28 @@ export default function InstallmentsModal({ isOpen, onClose }) {
   const [preservedTotalAmount, setPreservedTotalAmount] = useState(null);
   const [installmentCountInput, setInstallmentCountInput] = useState('12');
   const [customStartCycle, setCustomStartCycle] = useState('');
-  const [filterTab, setFilterTab] = useState('current'); // 'current' (neste mês) | 'all' (todos) | 'finished' (quitados)
+  const [filterTab, setFilterTab] = useState('current'); // 'current' (neste mês) | 'all' (todos) | 'finished' (concluídos)
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
 
   const effectiveStartCycle = customStartCycle || selectedCycleId;
   const parsedInstallmentCount = Math.min(72, Math.max(1, parseInt(installmentCountInput, 10) || 1));
+  const isIncomeDirection = direction === 'income';
+
+  const openAddForm = (initialDirection = 'expense') => {
+    setDirection(initialDirection);
+    setType(initialDirection === 'income' ? 'single' : 'installment');
+    setSource('credit');
+    setAmountMode('total');
+    setAmount('');
+    setPreservedTotalAmount(null);
+    setInstallmentCountInput('12');
+    setCustomStartCycle('');
+    setIsAdding(true);
+  };
 
   const handleResetForm = () => {
     setIsAdding(false);
+    setDirection('expense');
     setDescription('');
     setType('installment');
     setSource('credit');
@@ -95,6 +113,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
 
     addInstallment({
       description: description.trim(),
+      direction,
       totalAmount: finalTotalAmount,
       installmentAmount: finalInstallmentAmount,
       installmentCount: type === 'recurring' ? null : (type === 'single' ? 1 : parsedInstallmentCount),
@@ -204,10 +223,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
             </div>
             <div>
               <h3 className="text-xl font-bold text-gray-900 dark:text-white leading-tight">
-                Parcelamentos & Contas Fixas
+                Parcelamentos & Lançamentos do Mês
               </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Custos mensais deduzidos do mês geral e distribuídos igualmente nas semanas.
+                Custos ou dinheiro extra aplicados ao mês inteiro e diluídos em todas as semanas.
               </p>
             </div>
           </div>
@@ -232,29 +251,44 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 {formatCurrency(totalCommittedInCycle)}
               </span>
               <span className="text-[11px] text-purple-600/80 dark:text-purple-400/80 mt-1 flex items-center gap-1">
-                <Info size={12} /> Distribuído entre todas as semanas deste mês
+                <Info size={12} />{' '}
+                {toCents(totalFutureInstallmentDebt) > 0
+                  ? `Dívida nos próx. meses: ${formatCurrency(totalFutureInstallmentDebt)}`
+                  : 'Deduzido e distribuído nas semanas do mês'}
               </span>
             </div>
 
-            <div className="bg-gray-50 dark:bg-gray-800/60 border border-gray-100 dark:border-gray-700/60 rounded-2xl p-4 flex flex-col justify-between">
-              <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">
-                Dívida Futura Total
+            <div className="bg-emerald-50/70 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800/40 rounded-2xl p-4 flex flex-col justify-between">
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider mb-1">
+                Dinheiro Extra em {formatCycleId(selectedCycleId)}
               </span>
-              <span className="text-2xl font-bold text-gray-900 dark:text-white">
-                {formatCurrency(totalFutureInstallmentDebt)}
+              <span className="text-2xl font-bold text-emerald-700 dark:text-emerald-200">
+                +{formatCurrency(totalMonthlyIncomeInCycle)}
               </span>
-              <span className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
-                Soma das parcelas restantes nos próximos meses
+              <span className="text-[11px] text-emerald-600/90 dark:text-emerald-400/90 mt-1 flex items-center gap-1">
+                <TrendingUp size={12} />{' '}
+                {toCents(totalFutureInstallmentReceivable) > 0
+                  ? `A receber nos próx. meses: ${formatCurrency(totalFutureInstallmentReceivable)}`
+                  : 'Somado ao mês e diluído em todas as semanas'}
               </span>
             </div>
           </div>
 
           {/* Formulário de Cadastro */}
           {isAdding ? (
-            <div className="bg-purple-50/40 dark:bg-purple-900/10 border-2 border-purple-200 dark:border-purple-800/50 rounded-3xl p-5 sm:p-6 space-y-5 animate-slide-up">
+            <div className={`${
+              isIncomeDirection
+                ? 'bg-emerald-50/40 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800/50'
+                : 'bg-purple-50/40 dark:bg-purple-900/10 border-purple-200 dark:border-purple-800/50'
+            } border-2 rounded-3xl p-5 sm:p-6 space-y-5 animate-slide-up`}>
               <div className="flex justify-between items-center">
-                <h4 className="text-sm font-bold text-purple-900 dark:text-purple-200 uppercase tracking-wider flex items-center gap-2">
-                  <Plus size={16} /> Nova Compra ou Despesa Mensal
+                <h4 className={`text-sm font-bold uppercase tracking-wider flex items-center gap-2 ${
+                  isIncomeDirection
+                    ? 'text-emerald-900 dark:text-emerald-200'
+                    : 'text-purple-900 dark:text-purple-200'
+                }`}>
+                  {isIncomeDirection ? <TrendingUp size={16} /> : <Plus size={16} />}
+                  {isIncomeDirection ? 'Novo Dinheiro Extra no Mês' : 'Nova Compra ou Despesa Mensal'}
                 </h4>
                 <button
                   type="button"
@@ -266,18 +300,55 @@ export default function InstallmentsModal({ isOpen, onClose }) {
               </div>
 
               <form onSubmit={handleCreate} className="space-y-4">
-                {/* Tipo: Compra em 1x, Parcelada ou Conta Fixa Mensal */}
-                <div className="grid grid-cols-3 gap-1.5 p-1 bg-white dark:bg-gray-800 rounded-xl border border-purple-100 dark:border-purple-800/50">
+                {/* Direção: Despesa / Compra ou Dinheiro Extra no Mês */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700">
+                  <button
+                    type="button"
+                    onClick={() => setDirection('expense')}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                      !isIncomeDirection
+                        ? 'bg-purple-600 text-white shadow-sm'
+                        : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                    }`}
+                  >
+                    <TrendingDown size={14} />
+                    Despesa / Compra
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isIncomeDirection) {
+                        setDirection('income');
+                        setType('single');
+                      }
+                    }}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                      isIncomeDirection
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                    }`}
+                  >
+                    <TrendingUp size={14} />
+                    Dinheiro Extra no Mês
+                  </button>
+                </div>
+
+                {/* Modalidade: 1x, Parcelado(a) ou Fixo(a) Mensal */}
+                <div className={`grid grid-cols-3 gap-1.5 p-1 bg-white dark:bg-gray-800 rounded-xl border ${
+                  isIncomeDirection
+                    ? 'border-emerald-100 dark:border-emerald-800/50'
+                    : 'border-purple-100 dark:border-purple-800/50'
+                }`}>
                   <button
                     type="button"
                     onClick={() => setType('single')}
                     className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
                       type === 'single'
-                        ? 'bg-purple-600 text-white shadow-sm'
+                        ? (isIncomeDirection ? 'bg-emerald-600 text-white shadow-sm' : 'bg-purple-600 text-white shadow-sm')
                         : 'text-gray-500 dark:text-gray-400'
                     }`}
                   >
-                    Compra em 1x
+                    {isIncomeDirection ? 'Extra no Mês (1x)' : 'Compra em 1x'}
                   </button>
                   <button
                     type="button"
@@ -290,42 +361,54 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                     }}
                     className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
                       type === 'installment'
-                        ? 'bg-purple-600 text-white shadow-sm'
+                        ? (isIncomeDirection ? 'bg-emerald-600 text-white shadow-sm' : 'bg-purple-600 text-white shadow-sm')
                         : 'text-gray-500 dark:text-gray-400'
                     }`}
                   >
-                    Parcelada
+                    {isIncomeDirection ? 'Parcelado' : 'Parcelada'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setType('recurring')}
                     className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
                       type === 'recurring'
-                        ? 'bg-purple-600 text-white shadow-sm'
+                        ? (isIncomeDirection ? 'bg-emerald-600 text-white shadow-sm' : 'bg-purple-600 text-white shadow-sm')
                         : 'text-gray-500 dark:text-gray-400'
                     }`}
                   >
-                    Conta Fixa
+                    {isIncomeDirection ? 'Renda Fixa' : 'Conta Fixa'}
                   </button>
                 </div>
 
                 {/* Descrição */}
                 <div>
                   <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
-                    Descrição do Produto / Conta
+                    {isIncomeDirection ? 'Origem / Descrição do Valor Extra' : 'Descrição do Produto / Conta'}
                   </label>
                   <input
                     type="text"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder={
-                      type === 'single'
-                        ? 'Ex: IPVA à vista, Seguro, Consulta, Compra 1x...'
-                        : type === 'installment'
-                          ? 'Ex: Notebook Dell, Celular, Sofá...'
-                          : 'Ex: Aluguel, Netflix, Internet...'
+                      isIncomeDirection
+                        ? (
+                          type === 'single'
+                            ? 'Ex: 13º salário, Bônus, PLR, Freelance...'
+                            : type === 'installment'
+                              ? 'Ex: Venda parcelada, Reembolso em vezes...'
+                              : 'Ex: Bolsa, Auxílio mensal, Aluguel recebido...'
+                        )
+                        : (
+                          type === 'single'
+                            ? 'Ex: IPVA à vista, Seguro, Consulta, Compra 1x...'
+                            : type === 'installment'
+                              ? 'Ex: Notebook Dell, Celular, Sofá...'
+                              : 'Ex: Aluguel, Netflix, Internet...'
+                        )
                     }
-                    className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-sm font-medium text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-purple-500"
+                    className={`w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-sm font-medium text-gray-900 dark:text-white outline-none focus:ring-2 ${
+                      isIncomeDirection ? 'focus:ring-emerald-500' : 'focus:ring-purple-500'
+                    }`}
                     required
                   />
                 </div>
@@ -342,19 +425,19 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                         onClick={() => handleToggleAmountMode('total')}
                         className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                           amountMode === 'total'
-                            ? 'bg-purple-600 text-white shadow-sm'
+                            ? (isIncomeDirection ? 'bg-emerald-600 text-white shadow-sm' : 'bg-purple-600 text-white shadow-sm')
                             : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
                         }`}
                       >
                         <Calculator size={13} />
-                        Valor Total da Compra
+                        {isIncomeDirection ? 'Valor Total a Receber' : 'Valor Total da Compra'}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleToggleAmountMode('installment')}
                         className={`py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                           amountMode === 'installment'
-                            ? 'bg-purple-600 text-white shadow-sm'
+                            ? (isIncomeDirection ? 'bg-emerald-600 text-white shadow-sm' : 'bg-purple-600 text-white shadow-sm')
                             : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
                         }`}
                       >
@@ -368,14 +451,28 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 {/* Input de Valor Principal */}
                 <div>
                   <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
-                    {type === 'recurring'
-                      ? 'Valor Mensal da Conta'
-                      : type === 'single' || parsedInstallmentCount === 1
-                        ? 'Valor da Compra (1x)'
-                        : (amountMode === 'total' ? 'Valor Total da Compra' : 'Valor de Cada Parcela')}
+                    {isIncomeDirection
+                      ? (
+                        type === 'recurring'
+                          ? 'Valor Mensal da Entrada Fixa'
+                          : type === 'single' || parsedInstallmentCount === 1
+                            ? 'Valor Extra no Mês (1x)'
+                            : (amountMode === 'total' ? 'Valor Total a Receber' : 'Valor de Cada Parcela')
+                      )
+                      : (
+                        type === 'recurring'
+                          ? 'Valor Mensal da Conta'
+                          : type === 'single' || parsedInstallmentCount === 1
+                            ? 'Valor da Compra (1x)'
+                            : (amountMode === 'total' ? 'Valor Total da Compra' : 'Valor de Cada Parcela')
+                      )}
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3.5 top-3 text-gray-400 font-semibold text-sm">R$</span>
+                    <span className={`absolute left-3.5 top-3 font-semibold text-sm ${
+                      isIncomeDirection ? 'text-emerald-500' : 'text-gray-400'
+                    }`}>
+                      {isIncomeDirection ? '+R$' : 'R$'}
+                    </span>
                     <CurrencyInput
                       value={amount}
                       onChange={(val) => {
@@ -383,13 +480,15 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                         setPreservedTotalAmount(null);
                       }}
                       placeholder="0,00"
-                      className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 pl-10 text-base font-bold text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-purple-500"
+                      className={`w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 ${
+                        isIncomeDirection ? 'pl-12 text-emerald-700 dark:text-emerald-300 focus:ring-emerald-500' : 'pl-10 text-gray-900 dark:text-white focus:ring-purple-500'
+                      } text-base font-bold outline-none focus:ring-2`}
                       required
                     />
                   </div>
                 </div>
 
-                {/* Opções de Parcelamento (Se for compra parcelada) */}
+                {/* Opções de Parcelamento (Se for lançamento parcelado) */}
                 {type === 'installment' && (
                   <div className="space-y-2.5 pt-1">
                     <div className="flex justify-between items-center">
@@ -420,7 +519,11 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                               setInstallmentCountInput('1');
                             }
                           }}
-                          className="w-16 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-1.5 text-center font-bold text-sm text-purple-900 dark:text-purple-200 outline-none focus:ring-2 focus:ring-purple-500"
+                          className={`w-16 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-1.5 text-center font-bold text-sm outline-none focus:ring-2 ${
+                            isIncomeDirection
+                              ? 'text-emerald-900 dark:text-emerald-200 focus:ring-emerald-500'
+                              : 'text-purple-900 dark:text-purple-200 focus:ring-purple-500'
+                          }`}
                         />
                         <span className="text-xs font-bold text-gray-500">x</span>
                       </div>
@@ -438,8 +541,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                           }}
                           className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                             parsedInstallmentCount === num && installmentCountInput !== ''
-                              ? 'bg-purple-600 text-white shadow-sm'
-                              : 'bg-white dark:bg-gray-800 text-purple-700 dark:text-purple-300 border border-purple-100 dark:border-purple-800/60 hover:bg-purple-50 dark:hover:bg-purple-900/30'
+                              ? (isIncomeDirection ? 'bg-emerald-600 text-white shadow-sm' : 'bg-purple-600 text-white shadow-sm')
+                              : (isIncomeDirection
+                                ? 'bg-white dark:bg-gray-800 text-emerald-700 dark:text-emerald-300 border border-emerald-100 dark:border-emerald-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-900/30'
+                                : 'bg-white dark:bg-gray-800 text-purple-700 dark:text-purple-300 border border-purple-100 dark:border-purple-800/60 hover:bg-purple-50 dark:hover:bg-purple-900/30')
                           }`}
                         >
                           {num}x
@@ -449,15 +554,17 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                   </div>
                 )}
 
-                {/* Mês Inicial da Cobrança */}
+                {/* Mês Inicial do Lançamento */}
                 <div className="space-y-1.5">
                   <div className="flex justify-between items-center">
                     <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                       {type === 'single' || (type === 'installment' && parsedInstallmentCount === 1)
-                        ? 'Mês da Cobrança'
-                        : 'Mês da 1ª Parcela (Início)'}
+                        ? (isIncomeDirection ? 'Mês do Recebimento' : 'Mês da Cobrança')
+                        : (isIncomeDirection ? 'Mês da 1ª Entrada (Início)' : 'Mês da 1ª Parcela (Início)')}
                     </label>
-                    <span className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">
+                    <span className={`text-[11px] font-semibold ${
+                      isIncomeDirection ? 'text-emerald-600 dark:text-emerald-400' : 'text-purple-600 dark:text-purple-400'
+                    }`}>
                       {type === 'single' || (type === 'installment' && parsedInstallmentCount === 1)
                         ? 'Diluído nas semanas do mês escolhido'
                         : 'Começa no mês registrado'}
@@ -467,7 +574,9 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                     <select
                       value={effectiveStartCycle}
                       onChange={(e) => setCustomStartCycle(e.target.value)}
-                      className="w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-sm font-semibold text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-purple-500 appearance-none cursor-pointer"
+                      className={`w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl p-3 text-sm font-semibold text-gray-900 dark:text-white outline-none focus:ring-2 appearance-none cursor-pointer ${
+                        isIncomeDirection ? 'focus:ring-emerald-500' : 'focus:ring-purple-500'
+                      }`}
                     >
                       {availableCycles.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -483,35 +592,53 @@ export default function InstallmentsModal({ isOpen, onClose }) {
 
                 {/* Banner de Cálculo Dinâmico e Previsão de Término */}
                 {Number(amount) > 0 && (
-                  <div className="p-3.5 bg-purple-100/70 dark:bg-purple-900/30 rounded-2xl border border-purple-200/70 dark:border-purple-800/60 space-y-2">
+                  <div className={`p-3.5 rounded-2xl border space-y-2 ${
+                    isIncomeDirection
+                      ? 'bg-emerald-100/70 dark:bg-emerald-900/30 border-emerald-200/70 dark:border-emerald-800/60'
+                      : 'bg-purple-100/70 dark:bg-purple-900/30 border-purple-200/70 dark:border-purple-800/60'
+                  }`}>
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-purple-950 dark:text-purple-100 flex items-center gap-1.5">
-                        <CheckCircle2 size={14} className="text-purple-600 dark:text-purple-400" />
+                      <span className={`text-xs font-bold flex items-center gap-1.5 ${
+                        isIncomeDirection
+                          ? 'text-emerald-950 dark:text-emerald-100'
+                          : 'text-purple-950 dark:text-purple-100'
+                      }`}>
+                        <CheckCircle2 size={14} className={isIncomeDirection ? 'text-emerald-600 dark:text-emerald-400' : 'text-purple-600 dark:text-purple-400'} />
                         {type === 'single' || (type === 'installment' && previewData.count === 1) ? (
-                          `Cobrança única de ${formatCurrency(previewData.calculatedTotal)} em ${previewData.startCycleFormatted} (diluída nas semanas)`
+                          isIncomeDirection
+                            ? `Entrada única de +${formatCurrency(previewData.calculatedTotal)} em ${previewData.startCycleFormatted} (diluída nas semanas)`
+                            : `Cobrança única de ${formatCurrency(previewData.calculatedTotal)} em ${previewData.startCycleFormatted} (diluída nas semanas)`
                         ) : type === 'installment' ? (
                           amountMode === 'total'
                             ? (
                               previewData.hasRemainderSplit
-                                ? `${previewData.count}x de ${formatCurrency(previewData.firstInstallment)} /mês (ajuste final de ${formatCurrency(previewData.lastInstallment)} • Total ${formatCurrency(previewData.calculatedTotal)})`
-                                : `Cálculo: ${previewData.count}x de ${formatCurrency(previewData.calculatedInstallment)} /mês`
+                                ? `${previewData.count}x de ${isIncomeDirection ? '+' : ''}${formatCurrency(previewData.firstInstallment)} /mês (ajuste final de ${isIncomeDirection ? '+' : ''}${formatCurrency(previewData.lastInstallment)} • Total ${formatCurrency(previewData.calculatedTotal)})`
+                                : `Cálculo: ${previewData.count}x de ${isIncomeDirection ? '+' : ''}${formatCurrency(previewData.calculatedInstallment)} /mês`
                             )
-                            : `Total Calculado: ${formatCurrency(previewData.calculatedTotal)}`
+                            : `Total Calculado: ${isIncomeDirection ? '+' : ''}${formatCurrency(previewData.calculatedTotal)}`
                         ) : (
-                          `Custo mensal fixo: ${formatCurrency(previewData.calculatedInstallment)}`
+                          isIncomeDirection
+                            ? `Entrada fixa mensal: +${formatCurrency(previewData.calculatedInstallment)}`
+                            : `Custo mensal fixo: ${formatCurrency(previewData.calculatedInstallment)}`
                         )}
                       </span>
                     </div>
 
                     {type === 'installment' && previewData.count > 1 && (
-                      <div className="pt-2 border-t border-purple-200/50 dark:border-purple-800/40 flex flex-wrap items-center justify-between text-xs text-purple-800 dark:text-purple-300 gap-1">
+                      <div className={`pt-2 border-t flex flex-wrap items-center justify-between text-xs gap-1 ${
+                        isIncomeDirection
+                          ? 'border-emerald-200/50 dark:border-emerald-800/40 text-emerald-800 dark:text-emerald-300'
+                          : 'border-purple-200/50 dark:border-purple-800/40 text-purple-800 dark:text-purple-300'
+                      }`}>
                         <span className="flex items-center gap-1">
-                          <Calendar size={13} className="text-purple-500" />
+                          <Calendar size={13} className={isIncomeDirection ? 'text-emerald-500' : 'text-purple-500'} />
                           Início: <strong>{previewData.startCycleFormatted}</strong>
                         </span>
-                        <ArrowRight size={13} className="text-purple-400" />
-                        <span className="flex items-center gap-1 font-bold text-purple-950 dark:text-purple-100">
-                          <Flag size={13} className="text-purple-600 dark:text-purple-400" />
+                        <ArrowRight size={13} className={isIncomeDirection ? 'text-emerald-400' : 'text-purple-400'} />
+                        <span className={`flex items-center gap-1 font-bold ${
+                          isIncomeDirection ? 'text-emerald-950 dark:text-emerald-100' : 'text-purple-950 dark:text-purple-100'
+                        }`}>
+                          <Flag size={13} className={isIncomeDirection ? 'text-emerald-600 dark:text-emerald-400' : 'text-purple-600 dark:text-purple-400'} />
                           Término em: <strong>{previewData.endCycleFormatted}</strong>
                         </span>
                       </div>
@@ -519,10 +646,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                   </div>
                 )}
 
-                {/* Origem de Cobrança */}
+                {/* Origem / Destino */}
                 <div>
                   <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
-                    Onde é cobrado?
+                    {isIncomeDirection ? 'Onde entra esse dinheiro?' : 'Onde é cobrado?'}
                   </label>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -530,7 +657,9 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       onClick={() => setSource('credit')}
                       className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold border-2 transition-all ${
                         source === 'credit'
-                          ? 'bg-white dark:bg-gray-700 border-purple-500 text-purple-700 dark:text-purple-300 shadow-sm'
+                          ? (isIncomeDirection
+                            ? 'bg-white dark:bg-gray-700 border-emerald-500 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                            : 'bg-white dark:bg-gray-700 border-purple-500 text-purple-700 dark:text-purple-300 shadow-sm')
                           : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400'
                       }`}
                     >
@@ -552,29 +681,41 @@ export default function InstallmentsModal({ isOpen, onClose }) {
 
                 <button
                   type="submit"
-                  className="w-full py-3.5 bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm rounded-xl shadow-lg shadow-purple-600/30 active:scale-[0.98] transition-all"
+                  className={`w-full py-3.5 text-white font-bold text-sm rounded-xl shadow-lg active:scale-[0.98] transition-all ${
+                    isIncomeDirection
+                      ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/30'
+                      : 'bg-purple-600 hover:bg-purple-700 shadow-purple-600/30'
+                  }`}
                 >
-                  Confirmar e Cadastrar
+                  {isIncomeDirection ? 'Confirmar Dinheiro Extra no Mês' : 'Confirmar e Cadastrar'}
                 </button>
               </form>
             </div>
           ) : (
-            <button
-              onClick={() => setIsAdding(true)}
-              className="w-full py-3.5 px-4 bg-purple-50 dark:bg-purple-900/20 hover:bg-purple-100 dark:hover:bg-purple-900/30 border border-purple-200 dark:border-purple-800/40 text-purple-700 dark:text-purple-300 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
-            >
-              <Plus size={18} /> Novo Parcelamento ou Conta Fixa
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                onClick={() => openAddForm('expense')}
+                className="w-full py-3.5 px-4 bg-purple-50 dark:bg-purple-900/20 hover:bg-purple-100 dark:hover:bg-purple-900/30 border border-purple-200 dark:border-purple-800/40 text-purple-700 dark:text-purple-300 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
+              >
+                <Plus size={18} /> Nova Compra ou Conta Fixa
+              </button>
+              <button
+                onClick={() => openAddForm('income')}
+                className="w-full py-3.5 px-4 bg-emerald-50 dark:bg-emerald-900/20 hover:bg-emerald-100 dark:hover:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800/40 text-emerald-700 dark:text-emerald-300 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition-all"
+              >
+                <TrendingUp size={18} /> Dinheiro Extra no Mês
+              </button>
+            </div>
           )}
 
-          {/* Seção da Lista de Compras & Contratos */}
+          {/* Seção da Lista de Lançamentos Mensais */}
           <div className="space-y-3.5 pt-2">
             
             {/* Cabeçalho da Lista com Abas de Filtro */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-100 dark:border-gray-800 pb-3">
               <div>
                 <h4 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider ml-1">
-                  Compras & Contratos Cadastrados
+                  Compras, Contas & Extras Cadastrados
                 </h4>
               </div>
 
@@ -612,14 +753,14 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                           : 'text-gray-500 dark:text-gray-400 hover:text-gray-700'
                       }`}
                     >
-                      Quitados ({paidCount})
+                      Concluídos ({paidCount})
                     </button>
                   )}
                 </div>
               )}
             </div>
 
-            {/* Lista de Contratos */}
+            {/* Lista de Lançamentos */}
             {filteredInstallments.length === 0 ? (
               <div className="py-10 px-4 text-center border-2 border-dashed border-gray-200 dark:border-gray-800 rounded-3xl">
                 <div className="w-12 h-12 bg-gray-100 dark:bg-gray-800 text-gray-400 dark:text-gray-500 rounded-full flex items-center justify-center mx-auto mb-3">
@@ -627,13 +768,13 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 </div>
                 <h5 className="font-bold text-gray-800 dark:text-gray-200 text-sm">
                   {filterTab === 'current'
-                    ? 'Nenhum parcelamento ativo neste mês'
-                    : 'Nenhum parcelamento cadastrado'}
+                    ? 'Nenhum lançamento mensal ativo neste ciclo'
+                    : 'Nenhum lançamento mensal cadastrado'}
                 </h5>
                 <p className="text-xs text-gray-400 dark:text-gray-500 max-w-sm mx-auto mt-1 leading-relaxed">
                   {filterTab === 'current'
-                    ? 'Não há cobranças de parcelas incidentes neste ciclo. Alterne para a aba "Todos" para ver compras de outros períodos.'
-                    : 'Cadastre compras parceladas (ex: produto de R$ 3.800 em 12x) ou contas fixas para que o valor seja deduzido de forma geral no mês.'}
+                    ? 'Não há cobranças ou entradas mensais incidentes neste ciclo. Alterne para a aba "Todos" para ver registros de outros períodos.'
+                    : 'Cadastre compras parceladas, contas fixas ou dinheiro extra no mês inteiro para que o valor seja diluído nas semanas do ciclo.'}
                 </p>
               </div>
             ) : (
@@ -641,6 +782,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                 const isMeal = item.source === 'meal';
                 const SourceIcon = isMeal ? Utensils : CreditCard;
                 const sourceName = isMeal ? 'VR' : 'Cartão';
+                const isIncomeItem = item.direction === 'income';
 
                 const { cycleInfo } = item;
                 const isPaid = cycleInfo.isPaid;
@@ -666,7 +808,9 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                     className={`bg-white dark:bg-gray-800/80 border ${
                       isPaid 
                         ? 'opacity-65 border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-800/40' 
-                        : 'border-gray-100 dark:border-gray-700/80 shadow-sm'
+                        : isIncomeItem
+                          ? 'border-emerald-200/80 dark:border-emerald-800/60 shadow-sm'
+                          : 'border-gray-100 dark:border-gray-700/80 shadow-sm'
                     } rounded-2xl p-4 sm:p-5 space-y-3.5 transition-all`}
                   >
                     {/* Cabeçalho do Card */}
@@ -676,6 +820,11 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                           <h5 className="text-base font-bold text-gray-900 dark:text-white leading-tight">
                             {item.description}
                           </h5>
+                          {isIncomeItem && (
+                            <span className="text-[10px] font-bold flex items-center gap-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-md">
+                              <TrendingUp size={10} /> Extra Mensal
+                            </span>
+                          )}
                           <span className="text-[10px] font-semibold flex items-center gap-1 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-2 py-0.5 rounded-md">
                             <SourceIcon size={10} /> {sourceName}
                           </span>
@@ -683,7 +832,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                           {/* Indicadores de Status */}
                           {isPaid && (
                             <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-                              <CheckCircle2 size={11} /> {item.isRecurring ? 'Encerrada' : 'Quitado'}
+                              <CheckCircle2 size={11} /> {item.isRecurring ? 'Encerrada' : (isIncomeItem ? 'Concluído' : 'Quitado')}
                             </span>
                           )}
                           {isFuture && (
@@ -692,12 +841,20 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                             </span>
                           )}
                           {isActive && isSingle && (
-                            <span className="text-[10px] bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-                              <Flag size={11} /> Parcela Única (1x)
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
+                              isIncomeItem
+                                ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300'
+                            }`}>
+                              <Flag size={11} /> {isIncomeItem ? 'Extra Único (1x)' : 'Parcela Única (1x)'}
                             </span>
                           )}
                           {isActive && !isSingle && cycleInfo.isLastInstallment && (
-                            <span className="text-[10px] bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1 ${
+                              isIncomeItem
+                                ? 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300'
+                            }`}>
                               <Flag size={11} /> {item.isRecurring ? 'Último Mês Ativo' : 'Última Parcela!'}
                             </span>
                           )}
@@ -707,33 +864,49 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                         <p className="text-xs text-gray-400 dark:text-gray-500 mt-1 flex items-center gap-1">
                           <Calendar size={12} className="text-gray-400" />
                           {item.isRecurring
-                            ? (cycleInfo.isEndedRecurring
-                              ? `Conta fixa (${cycleInfo.startCycleFormatted} até ${cycleInfo.endCycleFormatted})`
-                              : 'Conta fixa mensal contínua')
+                            ? (isIncomeItem
+                              ? (cycleInfo.isEndedRecurring
+                                ? `Renda fixa (${cycleInfo.startCycleFormatted} até ${cycleInfo.endCycleFormatted})`
+                                : 'Renda extra fixa mensal')
+                              : (cycleInfo.isEndedRecurring
+                                ? `Conta fixa (${cycleInfo.startCycleFormatted} até ${cycleInfo.endCycleFormatted})`
+                                : 'Conta fixa mensal contínua'))
                             : isSingle
-                              ? `Compra em 1x em ${cycleInfo.startCycleFormatted || item.startCycleId}`
+                              ? (isIncomeItem
+                                ? `Extra em 1x em ${cycleInfo.startCycleFormatted || item.startCycleId}`
+                                : `Compra em 1x em ${cycleInfo.startCycleFormatted || item.startCycleId}`)
                               : `Início em ${cycleInfo.startCycleFormatted || item.startCycleId} (${item.installmentCount} parcelas)`}
                         </p>
                       </div>
 
                       {/* Valor do Mês */}
                       <div className="text-right shrink-0">
-                        <span className="text-sm font-bold text-gray-900 dark:text-white block">
-                          {formatCurrency(isActive ? cycleInfo.amount : item.installmentAmount)}
+                        <span className={`text-sm font-bold block ${
+                          isIncomeItem
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-gray-900 dark:text-white'
+                        }`}>
+                          {isIncomeItem ? '+' : ''}{formatCurrency(isActive ? cycleInfo.amount : item.installmentAmount)}
                           <span className="text-xs font-normal text-gray-400 dark:text-gray-500">{isSingle ? ' (1x)' : ' /mês'}</span>
                         </span>
                         {!item.isRecurring && (
-                          <span className="text-[11px] font-semibold text-purple-600 dark:text-purple-400">
+                          <span className={`text-[11px] font-semibold ${
+                            isIncomeItem
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-purple-600 dark:text-purple-400'
+                          }`}>
                             {isSingle
                               ? (isActive
-                                ? 'Cobrada neste mês'
+                                ? (isIncomeItem ? 'Recebido neste mês' : 'Cobrada neste mês')
                                 : isPaid
-                                  ? 'Quitada (1x)'
+                                  ? (isIncomeItem ? 'Concluído (1x)' : 'Quitada (1x)')
                                   : `Agendada para ${cycleInfo.startCycleFormatted}`)
                               : (isActive 
                                 ? `Parcela ${cycleInfo.current} de ${item.installmentCount}`
                                 : isPaid 
-                                  ? `${item.installmentCount} de ${item.installmentCount} pagas`
+                                  ? (isIncomeItem
+                                    ? `${item.installmentCount} de ${item.installmentCount} recebidas`
+                                    : `${item.installmentCount} de ${item.installmentCount} pagas`)
                                   : `Começa em ${cycleInfo.startCycleFormatted}`)}
                           </span>
                         )}
@@ -744,10 +917,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                     {!item.isRecurring && !isSingle && (
                       <div>
                         <div className="flex justify-between text-[11px] text-gray-400 dark:text-gray-500 font-medium mb-1.5">
-                          <span>Progresso da quitação</span>
+                          <span>{isIncomeItem ? 'Progresso do recebimento' : 'Progresso da quitação'}</span>
                           <span>
                             {isPaid
-                              ? '100% quitado'
+                              ? (isIncomeItem ? '100% recebido' : '100% quitado')
                               : isFuture
                                 ? '0% lançado'
                                 : `${percentPaid}% lançado (${cycleInfo.current}/${item.installmentCount})`}
@@ -756,7 +929,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                         <div className="w-full bg-gray-100 dark:bg-gray-700 rounded-full h-2 overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all duration-300 ${
-                              isPaid ? 'bg-emerald-500' : 'bg-purple-600 dark:bg-purple-500'
+                              isPaid || isIncomeItem ? 'bg-emerald-500' : 'bg-purple-600 dark:bg-purple-500'
                             }`}
                             style={{ width: `${isPaid ? 100 : percentPaid}%` }}
                           />
@@ -764,17 +937,29 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       </div>
                     )}
 
-                    {/* DESTAQUE DE TÉRMINO DA COMPRA (QUANDO ELA TERMINA) */}
-                    <div className="bg-purple-50/60 dark:bg-purple-900/20 border border-purple-100/80 dark:border-purple-800/40 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 text-purple-900 dark:text-purple-200">
-                        <CalendarCheck size={16} className="text-purple-600 dark:text-purple-400 shrink-0" />
+                    {/* DESTAQUE DE TÉRMINO DO LANÇAMENTO */}
+                    <div className={`border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                      isIncomeItem
+                        ? 'bg-emerald-50/60 dark:bg-emerald-900/20 border-emerald-100/80 dark:border-emerald-800/40'
+                        : 'bg-purple-50/60 dark:bg-purple-900/20 border-purple-100/80 dark:border-purple-800/40'
+                    }`}>
+                      <div className={`flex items-center gap-2 ${
+                        isIncomeItem ? 'text-emerald-900 dark:text-emerald-200' : 'text-purple-900 dark:text-purple-200'
+                      }`}>
+                        <CalendarCheck size={16} className={`shrink-0 ${
+                          isIncomeItem ? 'text-emerald-600 dark:text-emerald-400' : 'text-purple-600 dark:text-purple-400'
+                        }`} />
                         <div>
-                          <span className="text-purple-600 dark:text-purple-400 font-semibold block text-[10px] uppercase tracking-wider">
-                            {isSingle ? 'Mês da Cobrança' : 'Previsão de Término'}
+                          <span className={`font-semibold block text-[10px] uppercase tracking-wider ${
+                            isIncomeItem ? 'text-emerald-600 dark:text-emerald-400' : 'text-purple-600 dark:text-purple-400'
+                          }`}>
+                            {isSingle ? (isIncomeItem ? 'Mês do Recebimento' : 'Mês da Cobrança') : 'Previsão de Término'}
                           </span>
                           <span className="font-bold text-sm">
                             {item.isRecurring
-                              ? (cycleInfo.isEndedRecurring ? cycleInfo.endCycleFormatted : 'Sem data de término (Conta Contínua)')
+                              ? (cycleInfo.isEndedRecurring
+                                ? cycleInfo.endCycleFormatted
+                                : (isIncomeItem ? 'Sem data de término (Entrada Contínua)' : 'Sem data de término (Conta Contínua)'))
                               : cycleInfo.endCycleFormatted}
                           </span>
                         </div>
@@ -782,26 +967,32 @@ export default function InstallmentsModal({ isOpen, onClose }) {
 
                       <div className="text-right">
                         {!item.isRecurring ? (
-                          <span className="text-[11px] font-medium text-purple-700 dark:text-purple-300">
+                          <span className={`text-[11px] font-medium ${
+                            isIncomeItem ? 'text-emerald-700 dark:text-emerald-300' : 'text-purple-700 dark:text-purple-300'
+                          }`}>
                             {isSingle
                               ? (isPaid
-                                ? '🎉 Compra quitada'
+                                ? (isIncomeItem ? 'Recebimento concluído' : '🎉 Compra quitada')
                                 : isFuture
                                   ? `Inicia em ${cycleInfo.startCycleFormatted}`
-                                  : 'Cobrança única neste ciclo')
+                                  : (isIncomeItem ? 'Entrada única neste ciclo' : 'Cobrança única neste ciclo'))
                               : (isPaid 
-                                ? '🎉 Contrato quitado'
+                                ? (isIncomeItem ? 'Recebimento concluído' : '🎉 Contrato quitado')
                                 : cycleInfo.isLastInstallment
-                                  ? 'Último mês de cobrança!'
+                                  ? (isIncomeItem ? 'Último mês de entrada!' : 'Último mês de cobrança!')
                                   : isFuture
                                     ? `Inicia em ${cycleInfo.startCycleFormatted}`
-                                    : `Restam ${cycleInfo.remainingAfterThisCycle} parcelas após este mês`)}
+                                    : (isIncomeItem
+                                      ? `Restam ${cycleInfo.remainingAfterThisCycle} parcelas a receber após este mês`
+                                      : `Restam ${cycleInfo.remainingAfterThisCycle} parcelas após este mês`))}
                           </span>
                         ) : (
-                          <span className="text-[11px] text-purple-600 dark:text-purple-400">
+                          <span className={`text-[11px] ${
+                            isIncomeItem ? 'text-emerald-600 dark:text-emerald-400' : 'text-purple-600 dark:text-purple-400'
+                          }`}>
                             {cycleInfo.isEndedRecurring
                               ? (isPaid
-                                ? 'Assinatura encerrada'
+                                ? (isIncomeItem ? 'Renda fixa encerrada' : 'Assinatura encerrada')
                                 : cycleInfo.isLastInstallment
                                   ? 'Último mês ativo antes do encerramento'
                                   : `Encerra após ${cycleInfo.endCycleFormatted}`)
@@ -816,15 +1007,23 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
                         {!item.isRecurring ? (
                           <>
-                            <span>Total da compra: <strong>{formatCurrency(item.totalAmount)}</strong></span>
+                            <span>
+                              {isIncomeItem ? 'Total a receber: ' : 'Total da compra: '}
+                              <strong>{formatCurrency(item.totalAmount)}</strong>
+                            </span>
                             <span>•</span>
-                            <span>Neste mês: <strong className="text-purple-700 dark:text-purple-300">{isActive ? formatCurrency(cycleInfo.amount) : 'R$ 0,00'}</strong></span>
+                            <span>
+                              Neste mês:{' '}
+                              <strong className={isIncomeItem ? 'text-emerald-600 dark:text-emerald-400' : 'text-purple-700 dark:text-purple-300'}>
+                                {isActive ? `${isIncomeItem ? '+' : ''}${formatCurrency(cycleInfo.amount)}` : 'R$ 0,00'}
+                              </strong>
+                            </span>
                           </>
                         ) : (
                           <span>
                             {isPaid
                               ? 'Encerrada neste ciclo (histórico preservado)'
-                              : 'Custo fixo lançado todo mês'}
+                              : (isIncomeItem ? 'Renda extra fixa mensal' : 'Custo fixo lançado todo mês')}
                           </span>
                         )}
                       </div>
@@ -832,7 +1031,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       <button
                         onClick={() => setDeleteConfirmId(item.id)}
                         className="p-1.5 text-gray-400 hover:text-red-500 dark:hover:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 active:scale-95 transition-colors"
-                        title="Excluir ou encerrar este contrato"
+                        title="Excluir ou encerrar este lançamento"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -843,7 +1042,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                       <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/40 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-2">
                         <span className="text-xs font-semibold text-red-800 dark:text-red-300">
                           {canStopRecurring
-                            ? `Deseja encerrar esta conta fixa a partir de ${formatCycleId(selectedCycleId)} (preservando os meses passados) ou excluir de todo o histórico?`
+                            ? `Deseja encerrar ${isIncomeItem ? 'esta renda fixa' : 'esta conta fixa'} a partir de ${formatCycleId(selectedCycleId)} (preservando os meses passados) ou excluir de todo o histórico?`
                             : 'Excluir este lançamento de todos os ciclos?'}
                         </span>
                         <div className="flex flex-wrap gap-2 shrink-0">
@@ -853,7 +1052,11 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                                 stopRecurringInstallment(item.id, selectedCycleId);
                                 setDeleteConfirmId(null);
                               }}
-                              className="py-1 px-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-lg transition"
+                              className={`py-1 px-2.5 text-white text-xs font-bold rounded-lg transition ${
+                                isIncomeItem
+                                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                                  : 'bg-purple-600 hover:bg-purple-700'
+                              }`}
                             >
                               Encerrar neste mês
                             </button>

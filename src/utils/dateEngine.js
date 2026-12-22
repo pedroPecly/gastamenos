@@ -180,6 +180,7 @@ export const calculateWeeklyData = ({
   currentCycleExtraIncome,
   cycleInfo,
   fixedCommitments = 0,
+  monthlyExtraIncome = 0,
   mealBalance = 0
 }) => {
   const weeks = [];
@@ -306,7 +307,8 @@ export const calculateWeeklyData = ({
 
   // Etapa A: Orçamentos semanais base em centavos inteiros
   const baseAvailableCents =
-    toCents(monthlyIncome) -
+    toCents(monthlyIncome) +
+    toCents(monthlyExtraIncome) -
     toCents(initialBill) -
     toCents(savingsGoal) -
     toCents(fixedCommitments) +

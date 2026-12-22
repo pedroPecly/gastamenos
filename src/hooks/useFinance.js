@@ -64,7 +64,7 @@ const computeCycleMealFlowsCents = (cycleId, cycleSettings, expenses, extraIncom
     })
     .reduce((acc, curr) => acc + toCents(curr.amount), 0);
 
-  const mealIncCents = (extraIncome || [])
+  const weeklyMealIncCents = (extraIncome || [])
     .filter(inc => {
       if (inc.source !== 'meal') return false;
       const d = new Date(inc.date);
@@ -73,14 +73,25 @@ const computeCycleMealFlowsCents = (cycleId, cycleSettings, expenses, extraIncom
     })
     .reduce((acc, curr) => acc + toCents(curr.amount), 0);
 
-  const mealCommCents = (installments || [])
-    .filter(inst => inst.source === 'meal')
-    .reduce((acc, inst) => {
-      const info = getCycleInstallmentInfo(inst, cycleId);
-      return info.isActive ? acc + toCents(info.amount) : acc;
-    }, 0);
+  // Separa compromissos mensais (saídas) de receitas extras mensais (entradas) no VR
+  let mealCommCents = 0;
+  let mealMonthlyIncCents = 0;
+  (installments || []).forEach(inst => {
+    if (inst.source !== 'meal') return;
+    const info = getCycleInstallmentInfo(inst, cycleId);
+    if (!info.isActive) return;
+    if (inst.direction === 'income') {
+      mealMonthlyIncCents += toCents(info.amount);
+    } else {
+      mealCommCents += toCents(info.amount);
+    }
+  });
 
-  return { mealExpCents, mealIncCents, mealCommCents };
+  return {
+    mealExpCents,
+    mealIncCents: weeklyMealIncCents + mealMonthlyIncCents,
+    mealCommCents
+  };
 };
 
 const resolveInitialMealBalanceForCycle = (targetCycleId, cycleSettings, expenses, extraIncome, installments) => {
@@ -99,14 +110,20 @@ const resolveInitialMealBalanceForCycle = (targetCycleId, cycleSettings, expense
     startId = anchorIds[anchorIds.length - 1];
     startCents = toCents(cycleSettings[startId].initialMealBalance);
   } else {
-    const mealIncomeCycleIds = (extraIncome || [])
+    const weeklyMealIncomeCycleIds = (extraIncome || [])
       .filter(inc => inc.source === 'meal')
       .map(inc => {
         const incDate = new Date(inc.date);
         const provisionalId = getCycleId(incDate, null);
         const closing = resolveClosingDayForCycle(cycleSettings, provisionalId);
         return getCycleId(incDate, closing);
-      })
+      });
+
+    const monthlyMealIncomeCycleIds = (installments || [])
+      .filter(inst => inst.source === 'meal' && inst.direction === 'income' && inst.startCycleId)
+      .map(inst => inst.startCycleId);
+
+    const mealIncomeCycleIds = [...weeklyMealIncomeCycleIds, ...monthlyMealIncomeCycleIds]
       .filter(cid => cid < targetCycleId)
       .sort();
 
@@ -209,7 +226,11 @@ export function useFinance() {
         extraIncome: (parsed.extraIncome || []).map(i => ({ ...i, source: normalizeSource(i.source) })),
         pendingIncomes: parsed.pendingIncomes || [],
         cycleSettings: normalizedCycleSettings,
-        installments: (parsed.installments || []).map(inst => ({ ...inst, source: normalizeSource(inst.source) })),
+        installments: (parsed.installments || []).map(inst => ({
+          ...inst,
+          source: normalizeSource(inst.source),
+          direction: inst.direction === 'income' ? 'income' : 'expense'
+        })),
         budgetMode: parsed.budgetMode || 'equal'
       };
     }
@@ -473,6 +494,7 @@ export function useFinance() {
       totalAmount: roundCurrency(installmentData.totalAmount),
       installmentAmount: roundCurrency(installmentData.installmentAmount),
       source: installmentData.source === 'meal' ? 'meal' : 'credit',
+      direction: installmentData.direction === 'income' ? 'income' : 'expense',
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString()
     };
@@ -598,35 +620,65 @@ export function useFinance() {
 
   const creditCommitmentsInCycle = useMemo(() => {
     const cents = installmentsWithCycleInfo
-      .filter(inst => inst.source !== 'meal' && inst.cycleInfo.isActive)
+      .filter(inst => inst.direction !== 'income' && inst.source !== 'meal' && inst.cycleInfo.isActive)
       .reduce((sum, inst) => sum + toCents(inst.cycleInfo.amount), 0);
     return fromCents(cents);
   }, [installmentsWithCycleInfo]);
 
   const mealCommitmentsInCycle = useMemo(() => {
     const cents = installmentsWithCycleInfo
-      .filter(inst => inst.source === 'meal' && inst.cycleInfo.isActive)
+      .filter(inst => inst.direction !== 'income' && inst.source === 'meal' && inst.cycleInfo.isActive)
       .reduce((sum, inst) => sum + toCents(inst.cycleInfo.amount), 0);
     return fromCents(cents);
   }, [installmentsWithCycleInfo]);
 
   const totalCommittedInCycle = useMemo(() => {
     const cents = installmentsWithCycleInfo
-      .filter(inst => inst.cycleInfo.isActive)
+      .filter(inst => inst.direction !== 'income' && inst.cycleInfo.isActive)
       .reduce((sum, inst) => sum + toCents(inst.cycleInfo.amount), 0);
     return fromCents(cents);
   }, [installmentsWithCycleInfo]);
 
   const totalFutureInstallmentDebt = useMemo(() => {
-    const cents = installmentsWithCycleInfo.reduce(
-      (sum, inst) => sum + toCents(inst.cycleInfo.futureDebt),
-      0
-    );
+    const cents = installmentsWithCycleInfo
+      .filter(inst => inst.direction !== 'income')
+      .reduce((sum, inst) => sum + toCents(inst.cycleInfo.futureDebt), 0);
+    return fromCents(cents);
+  }, [installmentsWithCycleInfo]);
+
+  // ----- DINHEIRO EXTRA NO MÊS (SERVIÇO INVERSO) -----
+  const creditMonthlyIncomesInCycle = useMemo(() => {
+    const cents = installmentsWithCycleInfo
+      .filter(inst => inst.direction === 'income' && inst.source !== 'meal' && inst.cycleInfo.isActive)
+      .reduce((sum, inst) => sum + toCents(inst.cycleInfo.amount), 0);
+    return fromCents(cents);
+  }, [installmentsWithCycleInfo]);
+
+  const mealMonthlyIncomesInCycle = useMemo(() => {
+    const cents = installmentsWithCycleInfo
+      .filter(inst => inst.direction === 'income' && inst.source === 'meal' && inst.cycleInfo.isActive)
+      .reduce((sum, inst) => sum + toCents(inst.cycleInfo.amount), 0);
+    return fromCents(cents);
+  }, [installmentsWithCycleInfo]);
+
+  const totalMonthlyIncomeInCycle = useMemo(() => {
+    const cents = installmentsWithCycleInfo
+      .filter(inst => inst.direction === 'income' && inst.cycleInfo.isActive)
+      .reduce((sum, inst) => sum + toCents(inst.cycleInfo.amount), 0);
+    return fromCents(cents);
+  }, [installmentsWithCycleInfo]);
+
+  const totalFutureInstallmentReceivable = useMemo(() => {
+    const cents = installmentsWithCycleInfo
+      .filter(inst => inst.direction === 'income')
+      .reduce((sum, inst) => sum + toCents(inst.cycleInfo.futureDebt), 0);
     return fromCents(cents);
   }, [installmentsWithCycleInfo]);
 
   const netMealCycleBudget = fromCents(
-    toCents(currentSettings.initialMealBalance) - toCents(mealCommitmentsInCycle)
+    toCents(currentSettings.initialMealBalance) +
+    toCents(mealMonthlyIncomesInCycle) -
+    toCents(mealCommitmentsInCycle)
   );
 
   const weeklyData = useMemo(() => {
@@ -639,6 +691,7 @@ export function useFinance() {
       currentCycleExtraIncome,
       cycleInfo,
       fixedCommitments: creditCommitmentsInCycle,
+      monthlyExtraIncome: creditMonthlyIncomesInCycle,
       mealBalance: netMealCycleBudget
     });
   }, [
@@ -650,6 +703,7 @@ export function useFinance() {
     currentCycleExtraIncome,
     cycleInfo,
     creditCommitmentsInCycle,
+    creditMonthlyIncomesInCycle,
     netMealCycleBudget
   ]);
 
@@ -706,8 +760,10 @@ export function useFinance() {
     toCents(creditCommitmentsInCycle) -
     totalExtraIncomeCreditCents;
 
-  // availableOverall: renda livre após abater a fatura já liquidada e os compromissos
-  const rawAvailableCents = toCents(currentSettings.monthlyIncome) - totalSpentCents;
+  // availableOverall: renda livre após abater a fatura já liquidada e os compromissos, somando dinheiro extra mensal
+  const creditMonthlyIncomesCents = toCents(creditMonthlyIncomesInCycle);
+  const rawAvailableCents =
+    toCents(currentSettings.monthlyIncome) + creditMonthlyIncomesCents - totalSpentCents;
   const savingsGoalCents = toCents(currentSettings.savingsGoal);
   const availableOverallCents = rawAvailableCents - savingsGoalCents;
 
@@ -716,9 +772,11 @@ export function useFinance() {
     .filter(e => e.source === 'meal')
     .reduce((acc, curr) => acc + toCents(curr.amount), 0);
 
-  const mealIncomesCents = currentCycleExtraIncome
+  const weeklyMealIncomesCents = currentCycleExtraIncome
     .filter(i => i.source === 'meal')
     .reduce((acc, curr) => acc + toCents(curr.amount), 0);
+
+  const mealIncomesCents = weeklyMealIncomesCents + toCents(mealMonthlyIncomesInCycle);
 
   const mealCommitmentsCents = toCents(mealCommitmentsInCycle);
   const currentMealBalanceCents =
@@ -746,7 +804,9 @@ export function useFinance() {
   const mealIncomesSum = fromCents(mealIncomesCents);
   const currentMealBalance = fromCents(currentMealBalanceCents);
   const totalAvailableWithMeal = fromCents(totalAvailableWithMealCents);
-  const totalExtraIncomeCredit = fromCents(totalExtraIncomeCreditCents);
+  const totalAllExtraIncomeCents =
+    totalExtraIncomeCreditCents + creditMonthlyIncomesCents + mealIncomesCents;
+  const totalExtraIncomeAll = fromCents(totalAllExtraIncomeCents);
 
   return {
     monthlyIncome: currentSettings.monthlyIncome,
@@ -764,7 +824,7 @@ export function useFinance() {
     safeSavings,
     isSavingsCorroded,
     totalSpent,
-    totalExtraIncomeSum: totalExtraIncomeCredit,
+    totalExtraIncomeSum: totalExtraIncomeAll,
     expenses: currentCycleExpenses,
     extraIncome: currentCycleExtraIncome,
     pendingIncomes: state.pendingIncomes,
@@ -786,6 +846,10 @@ export function useFinance() {
     totalCommittedInCycle,
     totalFutureInstallmentDebt,
     creditCommitmentsInCycle,
+    creditMonthlyIncomesInCycle,
+    mealMonthlyIncomesInCycle,
+    totalMonthlyIncomeInCycle,
+    totalFutureInstallmentReceivable,
     addInstallment,
     deleteInstallment,
     stopRecurringInstallment,

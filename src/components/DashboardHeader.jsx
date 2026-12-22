@@ -95,7 +95,7 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
               <button 
                 onClick={onOpenInstallments}
                 className="p-3 bg-purple-50 dark:bg-purple-900/20 rounded-full text-purple-600 dark:text-purple-400 hover:bg-purple-100 dark:hover:bg-purple-900/40 transition active:scale-95 shadow-sm dark:shadow-none relative"
-                title="Compras Parceladas & Recorrências"
+                title="Parcelamentos, Contas Fixas & Dinheiro Extra do Mês"
               >
                 <Layers size={20} />
                 {activeInstallmentsCount > 0 && (
