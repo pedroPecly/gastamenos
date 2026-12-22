@@ -226,6 +226,9 @@ export const calculateWeeklyData = ({
       daysInWeek,
       status,
       activeDays,
+      baseBudgetCents: 0,
+      passedAdjustmentCents: 0,
+      cascadeAdjustmentCents: 0,
       budgetCents: 0,
       balanceCents: 0,
       expensesList: [],
@@ -318,6 +321,7 @@ export const calculateWeeklyData = ({
   const baseBudgets = allocateCents(baseAvailableCents, baseWeights);
 
   weeks.forEach((week, i) => {
+    week.baseBudgetCents = baseBudgets[i];
     week.budgetCents = baseBudgets[i];
     week.balanceCents = week.budgetCents - week.spentCents + week.extraIncomeCents;
   });
@@ -334,6 +338,7 @@ export const calculateWeeklyData = ({
     const adjustments = allocateCents(passedNetCents, activeWeights);
 
     activeWeeks.forEach((week, i) => {
+      week.passedAdjustmentCents += adjustments[i];
       week.budgetCents += adjustments[i];
       week.balanceCents = week.budgetCents - week.spentCents + week.extraIncomeCents;
     });
@@ -349,6 +354,7 @@ export const calculateWeeklyData = ({
     const deficitShares = allocateCents(currentWeek.balanceCents, futureWeights);
 
     futureWeeks.forEach((week, i) => {
+      week.cascadeAdjustmentCents += deficitShares[i];
       week.budgetCents += deficitShares[i];
       week.balanceCents = week.budgetCents - week.spentCents + week.extraIncomeCents;
     });
@@ -362,6 +368,10 @@ export const calculateWeeklyData = ({
     daysInWeek: w.daysInWeek,
     status: w.status,
     activeDays: w.activeDays,
+    baseBudget: fromCents(w.baseBudgetCents),
+    passedAdjustment: fromCents(w.passedAdjustmentCents),
+    cascadeAdjustment: fromCents(w.cascadeAdjustmentCents),
+    adjustment: fromCents(w.passedAdjustmentCents + w.cascadeAdjustmentCents),
     budget: fromCents(w.budgetCents),
     balance: fromCents(w.balanceCents),
     expensesList: w.expensesList,

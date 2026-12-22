@@ -1,63 +1,80 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { X, TrendingDown, TrendingUp, CreditCard, Utensils } from 'lucide-react';
+import { useFinance } from '../contexts/FinanceContext';
 import CurrencyInput from './CurrencyInput';
+import { getTransactionDateForWeek, toMidnightTime } from '../utils/dateEngine';
 
-export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData }) {
-  const [transactionType, setTransactionType] = useState('expense'); // 'expense' (despesa) | 'income' (receita)
-  const [amount, setAmount] = useState('');
-  const [description, setDescription] = useState('');
-  const [selectedWeek, setSelectedWeek] = useState(null);
-  const [source, setSource] = useState('credit'); // 'credit' (cartão/ciclo) | 'meal' (VR)
-
-  useEffect(() => {
-    if (isOpen && weeklyData.length > 0 && !selectedWeek) {
-      const currentWeek = weeklyData.find(w => w.status === 'current');
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setSelectedWeek(currentWeek ? currentWeek.weekNumber : weeklyData[0].weekNumber);
+const resolveInitialWeek = (weeklyData, editingTx) => {
+  if (!weeklyData || weeklyData.length === 0) return null;
+  if (editingTx) {
+    const txTime = toMidnightTime(editingTx.date);
+    const matchedByDate = weeklyData.find(w => {
+      const st = toMidnightTime(w.startDateStr);
+      const en = toMidnightTime(w.endDateStr);
+      return txTime >= st && txTime <= en;
+    });
+    if (matchedByDate) return matchedByDate.weekNumber;
+    if (editingTx.weekNumber && weeklyData.some(w => w.weekNumber === editingTx.weekNumber)) {
+      return editingTx.weekNumber;
     }
-  }, [isOpen, weeklyData, selectedWeek]);
+  }
+  const currentWeek = weeklyData.find(w => w.status === 'current');
+  return currentWeek ? currentWeek.weekNumber : weeklyData[0].weekNumber;
+};
 
-  useEffect(() => {
-    if (!isOpen) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTransactionType('expense');
-      setSource('credit');
-    }
-  }, [isOpen]);
+export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData, editingTransaction = null }) {
+  const { hasMeal } = useFinance();
+  const editingTx = editingTransaction?.transaction || null;
+  const isEditing = Boolean(editingTx);
+
+  const [transactionType, setTransactionType] = useState(() =>
+    isEditing ? (editingTransaction.isIncome ? 'income' : 'expense') : 'expense'
+  ); // 'expense' (despesa) | 'income' (receita)
+  const [amount, setAmount] = useState(() =>
+    isEditing ? Number(editingTx.amount).toFixed(2) : ''
+  );
+  const [description, setDescription] = useState(() =>
+    isEditing ? (editingTx.description || '') : ''
+  );
+  const [selectedWeek, setSelectedWeek] = useState(() =>
+    resolveInitialWeek(weeklyData, editingTx)
+  );
+  const [source, setSource] = useState(() =>
+    isEditing ? (editingTx.source === 'meal' ? 'meal' : 'credit') : 'credit'
+  ); // 'credit' (cartão/ciclo) | 'meal' (VR)
+  const [showMealSelector, setShowMealSelector] = useState(false);
 
   if (!isOpen) return null;
 
   const isIncome = transactionType === 'income';
+  const showSourceSelector = hasMeal || source === 'meal' || showMealSelector;
+  const effectiveWeek =
+    selectedWeek && weeklyData.some(w => w.weekNumber === selectedWeek)
+      ? selectedWeek
+      : (weeklyData.find(w => w.status === 'current')?.weekNumber || weeklyData[0]?.weekNumber || null);
 
   const handleSave = (e) => {
     e.preventDefault();
-    if (description && Number(amount) > 0 && selectedWeek) {
-      const targetWeekObj = weeklyData.find(w => w.weekNumber === selectedWeek);
-      let targetDate = new Date().toISOString();
-      if (targetWeekObj && targetWeekObj.status !== 'current') {
-        targetDate = targetWeekObj.startDateStr;
-      }
+    if (description.trim() && Number(amount) > 0 && effectiveWeek) {
+      const targetWeekObj = weeklyData.find(w => w.weekNumber === effectiveWeek);
+      const targetDate = targetWeekObj
+        ? getTransactionDateForWeek(targetWeekObj)
+        : new Date().toISOString();
 
       onSave({
-        description,
+        description: description.trim(),
         amount: Number(amount),
-        weekNumber: selectedWeek,
+        weekNumber: effectiveWeek,
         type: transactionType,
-        source: source,
+        source,
         targetDate
       });
 
-      setAmount('');
-      setDescription('');
-      setSource('credit');
       onClose();
     }
   };
 
   const handleClose = () => {
-    setAmount('');
-    setDescription('');
-    setSource('credit');
     onClose();
   };
 
@@ -92,7 +109,9 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
         {/* Cabeçalho Fixo */}
         <div className="flex justify-between items-center p-6 sm:p-8 pb-5 shrink-0 border-b border-gray-100 dark:border-gray-800">
           <h3 className="text-xl font-bold text-gray-900 dark:text-white">
-            {isIncome ? 'Receita Extra' : 'Nova Despesa'}
+            {isEditing
+              ? (isIncome ? 'Editar Receita Extra' : 'Editar Despesa')
+              : (isIncome ? 'Receita Extra' : 'Nova Despesa')}
           </h3>
           <button
             onClick={handleClose}
@@ -153,38 +172,53 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
               </div>
             </div>
 
-            {/* Origem do Dinheiro (Cartão ou VR) */}
-            <div>
-              <label className={`block text-sm font-medium ${palette.labelColor} mb-2 ml-1`}>
-                {isIncome ? 'Destino do Dinheiro' : 'Origem do Pagamento'}
-              </label>
-              <div className="grid grid-cols-2 gap-2">
+            {/* Origem do Dinheiro (oculta seletor quando usuário não usa VR) */}
+            {showSourceSelector ? (
+              <div>
+                <label className={`block text-sm font-medium ${palette.labelColor} mb-2 ml-1`}>
+                  {isIncome ? 'Destino do Dinheiro' : 'Origem do Pagamento'}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSource('credit')}
+                    className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all ${
+                      source === 'credit'
+                        ? palette.pillActive
+                        : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                    }`}
+                  >
+                    <CreditCard size={18} className="mb-1" />
+                    <span className="truncate">Cartão</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSource('meal')}
+                    className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all ${
+                      source === 'meal'
+                        ? 'bg-orange-50 dark:bg-orange-900/30 border-orange-500 dark:border-orange-500 text-orange-700 dark:text-orange-400 shadow-sm dark:shadow-none'
+                        : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50'
+                    }`}
+                  >
+                    <Utensils size={18} className="mb-1" />
+                    <span className="truncate">VR</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex justify-end -mt-3">
                 <button
                   type="button"
-                  onClick={() => setSource('credit')}
-                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all ${
-                    source === 'credit'
-                      ? palette.pillActive
-                      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50'
-                  }`}
+                  onClick={() => {
+                    setShowMealSelector(true);
+                    setSource('meal');
+                  }}
+                  className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline flex items-center gap-1"
                 >
-                  <CreditCard size={18} className="mb-1" />
-                  <span className="truncate">Cartão</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSource('meal')}
-                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl text-xs sm:text-sm font-bold border-2 transition-all ${
-                    source === 'meal'
-                      ? 'bg-orange-50 dark:bg-orange-900/30 border-orange-500 dark:border-orange-500 text-orange-700 dark:text-orange-400 shadow-sm dark:shadow-none'
-                      : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-50 dark:hover:bg-gray-700/50'
-                  }`}
-                >
-                  <Utensils size={18} className="mb-1" />
-                  <span className="truncate">VR</span>
+                  <Utensils size={12} /> Usar Vale Refeição (VR)
                 </button>
               </div>
-            </div>
+            )}
 
             {/* Descrição */}
             <div>
@@ -208,7 +242,7 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
               </label>
               <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
                 {weeklyData.map((week) => {
-                  const isSelected = selectedWeek === week.weekNumber;
+                  const isSelected = effectiveWeek === week.weekNumber;
                   return (
                     <button
                       key={week.weekNumber}
@@ -235,7 +269,9 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData })
               type="submit"
               className={`w-full ${palette.btnBg} text-white font-bold text-lg py-4 rounded-2xl shadow-lg active:scale-[0.98] transition-all mt-2`}
             >
-              {isIncome ? '＋ Registrar Receita' : 'Salvar Despesa'}
+              {isEditing
+                ? 'Salvar Alterações'
+                : (isIncome ? '＋ Registrar Receita' : 'Salvar Despesa')}
             </button>
           </form>
         </div>

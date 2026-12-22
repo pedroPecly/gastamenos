@@ -1,130 +1,267 @@
 import { useState, useRef } from 'react';
-import { Wallet, X, PiggyBank, Download, Upload, ShieldCheck, CreditCard, CalendarCog, FileSpreadsheet, Utensils, Sun, Moon } from 'lucide-react';
+import {
+  Wallet, X, PiggyBank, Download, Upload, ShieldCheck,
+  CreditCard, CalendarCog, FileSpreadsheet, Utensils,
+  Sun, Moon, ChevronDown, ChevronUp, Sparkles
+} from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
+import { useToast } from '../contexts/ToastContext';
+import { formatCycleId } from '../utils/dateEngine';
+import { toCents, fromCents } from '../utils/money';
 import CurrencyInput from './CurrencyInput';
-
-// Componente auxiliar para seções visuais
-function Section({ icon: Icon, iconColor, title, children }) {
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <div className={`p-1.5 rounded-lg ${iconColor}`}>
-          <Icon size={14} className="text-white" />
-        </div>
-        <h4 className="text-sm font-bold text-gray-800 dark:text-gray-200 tracking-wide">{title}</h4>
-      </div>
-      <div className="space-y-3 pl-1">
-        {children}
-      </div>
-    </div>
-  );
-}
 
 export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme }) {
   const {
     monthlyIncome, initialBill, closingDay, savingsGoal,
-    currentMealBalance, mealExpensesSum, mealIncomesSum, mealCommitmentsInCycle,
+    initialMealBalance, currentMealBalance, mealExpensesSum, mealIncomesSum,
+    mealCommitmentsInCycle, mealMonthlyIncomesInCycle,
+    creditCommitmentsInCycle, creditMonthlyIncomesInCycle,
+    availableOverall, totalAvailableWithMeal,
     budgetMode, updateMonthlyIncome,
-    cycleInfo, expenses, extraIncome
+    cycleInfo, selectedCycleId, cycleSettings,
+    expenses, extraIncome, installments
   } = useFinance();
+  const { showToast } = useToast();
 
-  const [incomeInput, setIncomeInput] = useState(() => (monthlyIncome > 0 ? String(monthlyIncome) : ''));
-  const [billInput, setBillInput] = useState(() => (initialBill > 0 ? String(initialBill) : ''));
+  // Identifica primeiro acesso absoluto (nenhum ciclo salvo ainda)
+  const isOnboarding = Object.keys(cycleSettings || {}).length === 0 && toCents(monthlyIncome) === 0;
+
+  const [activeTab, setActiveTab] = useState('budget'); // 'budget' (orçamento) | 'preferences' (preferências) | 'data' (dados)
+  const [incomeInput, setIncomeInput] = useState(() => (monthlyIncome > 0 ? Number(monthlyIncome).toFixed(2) : ''));
+  const [billInput, setBillInput] = useState(() => (initialBill > 0 ? Number(initialBill).toFixed(2) : ''));
+  const [showInitialBill, setShowInitialBill] = useState(() => toCents(initialBill) > 0);
   const [closingDayInput, setClosingDayInput] = useState(() => (closingDay ? String(closingDay) : ''));
-  const [savingsInput, setSavingsInput] = useState(() => (savingsGoal > 0 ? String(savingsGoal) : ''));
+  const [savingsInput, setSavingsInput] = useState(() => (savingsGoal > 0 ? Number(savingsGoal).toFixed(2) : ''));
   const [mealBalanceInput, setMealBalanceInput] = useState(() => (currentMealBalance > 0 ? currentMealBalance.toFixed(2) : ''));
   const [isMealEdited, setIsMealEdited] = useState(false);
   const [budgetModeInput, setBudgetModeInput] = useState(() => budgetMode || 'equal');
+  const [formError, setFormError] = useState('');
   const fileInputRef = useRef(null);
 
   if (!isOpen) return null;
 
   const handleSave = (e) => {
     e.preventDefault();
-    if (Number(incomeInput) > 0) {
-      updateMonthlyIncome(
-        Number(incomeInput),
-        Number(billInput),
-        closingDayInput ? Number(closingDayInput) : null,
-        Number(savingsInput),
-        budgetModeInput,
-        Number(mealBalanceInput),
-        { preserveMealBalance: currentMealBalance < 0 && !isMealEdited }
-      );
-      onClose();
+    const parsedIncome = Number(incomeInput);
+    if (!Number.isFinite(parsedIncome) || parsedIncome <= 0) {
+      setFormError('Informe um valor maior que R$ 0,00 para o teto mensal.');
+      setActiveTab('budget');
+      return;
     }
+
+    if (closingDayInput !== '') {
+      const parsedDay = parseInt(closingDayInput, 10);
+      if (!Number.isInteger(parsedDay) || parsedDay < 1 || parsedDay > 31) {
+        setFormError('O dia de fechamento deve ser um número entre 1 e 31 (ou vazio).');
+        setActiveTab('preferences');
+        return;
+      }
+    }
+
+    setFormError('');
+    updateMonthlyIncome(
+      parsedIncome,
+      showInitialBill ? Number(billInput) : 0,
+      closingDayInput ? Number(closingDayInput) : null,
+      Number(savingsInput),
+      budgetModeInput,
+      Number(mealBalanceInput),
+      { preserveMealBalance: currentMealBalance < 0 && !isMealEdited }
+    );
+    showToast({
+      message: isOnboarding ? 'Orçamento configurado! Boas finanças!' : 'Configurações salvas!',
+      type: 'success',
+      duration: 2500
+    });
+    onClose();
   };
 
   const handleExport = () => {
     const data = localStorage.getItem('@financeApp:state');
-    if (!data) return alert('Nenhum dado encontrado para exportar.');
+    if (!data) {
+      showToast({ message: 'Nenhum dado encontrado para exportar.', type: 'error' });
+      return;
+    }
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `gastamenos-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
+    showToast({ message: 'Backup JSON exportado com sucesso!', type: 'success' });
   };
 
   const handleExportExcel = async () => {
-    const allTransactions = [
-      ...expenses.map(e => ({ ...e, _tipo: 'Despesa' })),
-      ...extraIncome.map(i => ({ ...i, _tipo: 'Receita Extra' }))
-    ];
+    const activeMonthlyItems = (installments || []).filter(item => item.cycleInfo?.isActive);
+    const hasInitialBill = toCents(initialBill) > 0;
+    const hasAnyMovement =
+      expenses.length > 0 ||
+      extraIncome.length > 0 ||
+      activeMonthlyItems.length > 0 ||
+      hasInitialBill;
 
-    if (allTransactions.length === 0) return alert('Nenhuma transação neste ciclo para exportar.');
+    if (!hasAnyMovement) {
+      showToast({ message: 'Nenhuma movimentação neste ciclo para exportar.', type: 'error' });
+      return;
+    }
 
-    // Ordenar por data (mais antiga primeiro)
-    allTransactions.sort((a, b) => new Date(a.date) - new Date(b.date));
+    // Ordena movimentações semanais por data (mais antiga primeiro)
+    const weeklyTransactions = [
+      ...expenses.map(e => ({ ...e, _tipo: 'Despesa Semanal', _sign: -1 })),
+      ...extraIncome.map(i => ({ ...i, _tipo: 'Receita Extra Semanal', _sign: 1 }))
+    ].sort((a, b) => new Date(a.date) - new Date(b.date));
 
-    // Formatar para a planilha
-    const excelData = allTransactions.map(t => ({
-      'Data': new Date(t.date).toLocaleDateString('pt-BR'),
-      'Hora': new Date(t.date).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-      'Descrição': t.description,
-      'Valor (R$)': t.amount,
-      'Tipo': t._tipo,
-      'Origem': t.source === 'meal' ? 'Vale Refeição' : 'Cartão/Ciclo',
-      'Semana': t.weekNumber || '-'
-    }));
+    const cycleLabel = formatCycleId(selectedCycleId);
+    const excelRows = [];
 
-    // Linha em branco + total
-    const totalGastos = expenses.reduce((s, e) => s + e.amount, 0);
-    excelData.push({});
-    excelData.push({
-      'Data': '',
-      'Hora': '',
-      'Descrição': 'TOTAL DE GASTOS',
-      'Valor (R$)': Number(totalGastos.toFixed(2)),
-      'Tipo': '',
-      'Origem': '',
-      'Semana': ''
+    // 1. Fatura inicial (gasto anterior ao app)
+    if (hasInitialBill) {
+      excelRows.push({
+        'Data / Ciclo': cycleLabel,
+        'Descrição': 'Fatura Inicial (Gasto Passado)',
+        'Categoria': 'Fatura Inicial',
+        'Origem': 'Cartão/Ciclo',
+        'Semana / Modalidade': 'Mês Inteiro',
+        'Valor (R$)': fromCents(-toCents(initialBill))
+      });
+    }
+
+    // 2. Parcelamentos, compras em 1x, contas fixas e dinheiro extra mensal ativos no ciclo
+    activeMonthlyItems.forEach(item => {
+      const isIncomeItem = item.direction === 'income';
+      const amountCents = toCents(item.cycleInfo.amount);
+      const signedValue = fromCents(isIncomeItem ? amountCents : -amountCents);
+      const modality = item.isRecurring
+        ? (isIncomeItem ? 'Renda Fixa Mensal' : 'Conta Fixa Mensal')
+        : item.installmentCount === 1
+          ? (isIncomeItem ? 'Extra Mensal (1x)' : 'Compra em 1x')
+          : `Parcela ${item.cycleInfo.current}/${item.installmentCount}`;
+
+      excelRows.push({
+        'Data / Ciclo': cycleLabel,
+        'Descrição': item.description,
+        'Categoria': isIncomeItem ? 'Dinheiro Extra Mensal' : 'Compromisso Mensal',
+        'Origem': item.source === 'meal' ? 'Vale Refeição' : 'Cartão/Ciclo',
+        'Semana / Modalidade': modality,
+        'Valor (R$)': signedValue
+      });
     });
+
+    // 3. Lançamentos semanais (despesas negativas e receitas extras positivas)
+    weeklyTransactions.forEach(t => {
+      const d = new Date(t.date);
+      const dateStr = `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+      const amountCents = toCents(t.amount);
+      excelRows.push({
+        'Data / Ciclo': dateStr,
+        'Descrição': t.description,
+        'Categoria': t._tipo,
+        'Origem': t.source === 'meal' ? 'Vale Refeição' : 'Cartão/Ciclo',
+        'Semana / Modalidade': t.weekNumber ? `Semana ${t.weekNumber}` : '-',
+        'Valor (R$)': fromCents(t._sign * amountCents)
+      });
+    });
+
+    // Totais contábeis separados em centavos exatos
+    const creditExpensesCents = expenses
+      .filter(e => e.source !== 'meal')
+      .reduce((acc, e) => acc + toCents(e.amount), 0);
+    const totalCreditOutCents =
+      creditExpensesCents + toCents(initialBill) + toCents(creditCommitmentsInCycle);
+    const totalMealOutCents = toCents(mealExpensesSum) + toCents(mealCommitmentsInCycle);
+    const weeklyCreditIncomeCents = extraIncome
+      .filter(i => i.source !== 'meal')
+      .reduce((acc, i) => acc + toCents(i.amount), 0);
+    const totalAllIncomesCents =
+      weeklyCreditIncomeCents + toCents(creditMonthlyIncomesInCycle) + toCents(mealIncomesSum);
+    const netMovementsCents = totalAllIncomesCents - totalCreditOutCents - totalMealOutCents;
+
+    excelRows.push({});
+    excelRows.push({
+      'Data / Ciclo': '',
+      'Descrição': 'TOTAL DE SAÍDAS (CARTÃO/CICLO)',
+      'Categoria': 'Resumo',
+      'Origem': 'Cartão/Ciclo',
+      'Semana / Modalidade': '',
+      'Valor (R$)': fromCents(-totalCreditOutCents)
+    });
+    if (totalMealOutCents > 0) {
+      excelRows.push({
+        'Data / Ciclo': '',
+        'Descrição': 'TOTAL DE SAÍDAS (VALE REFEIÇÃO)',
+        'Categoria': 'Resumo',
+        'Origem': 'Vale Refeição',
+        'Semana / Modalidade': '',
+        'Valor (R$)': fromCents(-totalMealOutCents)
+      });
+    }
+    if (totalAllIncomesCents > 0) {
+      excelRows.push({
+        'Data / Ciclo': '',
+        'Descrição': 'TOTAL DE ENTRADAS EXTRAS (CARTÃO + VR)',
+        'Categoria': 'Resumo',
+        'Origem': 'Geral',
+        'Semana / Modalidade': '',
+        'Valor (R$)': fromCents(totalAllIncomesCents)
+      });
+    }
+    excelRows.push({
+      'Data / Ciclo': '',
+      'Descrição': 'SALDO LÍQUIDO DAS MOVIMENTAÇÕES',
+      'Categoria': 'Resumo',
+      'Origem': 'Geral',
+      'Semana / Modalidade': '',
+      'Valor (R$)': fromCents(netMovementsCents)
+    });
+
+    // Aba de Resumo Contábil do Ciclo (100% alinhada com o Cabeçalho)
+    const summaryRows = [
+      { 'Indicador do Ciclo': 'Ciclo de Referência', 'Valor (R$)': cycleLabel },
+      { 'Indicador do Ciclo': 'Renda Mensal (Teto)', 'Valor (R$)': monthlyIncome },
+      { 'Indicador do Ciclo': 'Dinheiro Extra Mensal (Cartão)', 'Valor (R$)': creditMonthlyIncomesInCycle },
+      { 'Indicador do Ciclo': 'Receitas Extras Semanais (Cartão)', 'Valor (R$)': fromCents(weeklyCreditIncomeCents) },
+      { 'Indicador do Ciclo': 'Fatura Inicial (Gasto Passado)', 'Valor (R$)': fromCents(-toCents(initialBill)) },
+      { 'Indicador do Ciclo': 'Compromissos Mensais / Parcelas (Cartão)', 'Valor (R$)': fromCents(-toCents(creditCommitmentsInCycle)) },
+      { 'Indicador do Ciclo': 'Gastos Semanais (Cartão)', 'Valor (R$)': fromCents(-creditExpensesCents) },
+      { 'Indicador do Ciclo': 'Meta de Economia (Blindada)', 'Valor (R$)': fromCents(-toCents(savingsGoal)) },
+      { 'Indicador do Ciclo': 'Livre no Cartão', 'Valor (R$)': availableOverall },
+      {},
+      { 'Indicador do Ciclo': 'Saldo Inicial no VR', 'Valor (R$)': initialMealBalance },
+      { 'Indicador do Ciclo': 'Entradas Extras no VR (Semanal + Mensal)', 'Valor (R$)': mealIncomesSum },
+      { 'Indicador do Ciclo': 'Dinheiro Extra Mensal no VR', 'Valor (R$)': mealMonthlyIncomesInCycle },
+      { 'Indicador do Ciclo': 'Saídas no VR (Avulsos + Compromissos)', 'Valor (R$)': fromCents(-totalMealOutCents) },
+      { 'Indicador do Ciclo': 'Saldo Atual no VR', 'Valor (R$)': currentMealBalance },
+      {},
+      { 'Indicador do Ciclo': 'TOTAL LIVRE (CARTÃO + VR)', 'Valor (R$)': totalAvailableWithMeal }
+    ];
 
     try {
       const XLSX = await import('xlsx');
 
-      const worksheet = XLSX.utils.json_to_sheet(excelData);
+      const summarySheet = XLSX.utils.json_to_sheet(summaryRows);
+      summarySheet['!cols'] = [{ wch: 42 }, { wch: 18 }];
 
-      worksheet['!cols'] = [
-        { wch: 12 },  // Data
-        { wch: 8 },   // Hora
-        { wch: 35 },  // Descrição
-        { wch: 14 },  // Valor
-        { wch: 15 },  // Tipo
-        { wch: 15 },  // Origem
-        { wch: 10 }   // Semana
+      const movementsSheet = XLSX.utils.json_to_sheet(excelRows);
+      movementsSheet['!cols'] = [
+        { wch: 18 }, // Data / Ciclo
+        { wch: 34 }, // Descrição
+        { wch: 24 }, // Categoria
+        { wch: 16 }, // Origem
+        { wch: 20 }, // Semana / Modalidade
+        { wch: 16 }  // Valor
       ];
 
       const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'Transações');
+      XLSX.utils.book_append_sheet(workbook, summarySheet, 'Resumo do Ciclo');
+      XLSX.utils.book_append_sheet(workbook, movementsSheet, 'Movimentações');
 
       const mesRef = cycleInfo.referenceMonthName;
       const safeName = mesRef.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       XLSX.writeFile(workbook, `GastaMenos_${safeName}_${cycleInfo.referenceYear}.xlsx`);
+      showToast({ message: 'Planilha Excel completa gerada com sucesso!', type: 'success' });
     } catch (err) {
       console.error('Erro ao exportar excel:', err);
-      alert('Ocorreu um erro ao gerar a planilha.');
+      showToast({ message: 'Ocorreu um erro ao gerar a planilha.', type: 'error' });
     }
   };
 
@@ -135,64 +272,126 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
     reader.onload = (event) => {
       try {
         const json = JSON.parse(event.target.result);
-        if (json && typeof json === 'object') {
+        if (json && typeof json === 'object' && !Array.isArray(json)) {
           localStorage.setItem('@financeApp:state', JSON.stringify(json));
-          alert('Backup restaurado com sucesso! A página será recarregada.');
-          window.location.reload();
+          showToast({ message: 'Backup restaurado! Recarregando...', type: 'success', duration: 1500 });
+          setTimeout(() => window.location.reload(), 900);
+        } else {
+          showToast({ message: 'Arquivo de backup inválido ou corrompido.', type: 'error' });
         }
       } catch {
-        alert('Arquivo de backup inválido ou corrompido.');
+        showToast({ message: 'Arquivo de backup inválido ou corrompido.', type: 'error' });
       }
     };
     reader.readAsText(file);
     e.target.value = null;
   };
 
+  const hasMealMovementsInCycle =
+    toCents(mealExpensesSum) > 0 ||
+    toCents(mealCommitmentsInCycle) > 0 ||
+    toCents(mealIncomesSum) > 0;
+
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4">
       <div className="bg-white dark:bg-gray-900 w-full sm:max-w-lg md:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl transform transition-transform animate-slide-up flex flex-col max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-800">
         
         {/* Cabeçalho Fixo */}
-        <div className="flex justify-between items-center p-6 sm:p-8 pb-5 shrink-0 border-b border-gray-100 dark:border-gray-800">
-          <h3 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <Wallet className="text-blue-600 dark:text-blue-400" /> Configuração
-          </h3>
-          {monthlyIncome > 0 && (
-            <button onClick={onClose} className="p-2 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500 dark:text-gray-400 active:scale-95 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
+        <div className="flex justify-between items-center p-6 sm:p-7 pb-4 shrink-0 border-b border-gray-100 dark:border-gray-800">
+          <div>
+            <h3 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
+              {isOnboarding ? (
+                <Sparkles className="text-blue-600 dark:text-blue-400" size={22} />
+              ) : (
+                <Wallet className="text-blue-600 dark:text-blue-400" size={22} />
+              )}
+              {isOnboarding ? 'Bem-vindo ao GastaMenos' : 'Configurações'}
+            </h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              {isOnboarding
+                ? 'Configure seu teto mensal em segundos para começar.'
+                : `Ciclo selecionado: ${formatCycleId(selectedCycleId)}`}
+            </p>
+          </div>
+          {!isOnboarding && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 bg-gray-100 dark:bg-gray-800 rounded-full text-gray-500 dark:text-gray-400 active:scale-95 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+              aria-label="Fechar configurações"
+            >
               <X size={20} />
             </button>
           )}
         </div>
-        
-        {/* Corpo com Rolagem */}
-        <div className="overflow-y-auto p-6 sm:p-8 pt-6 flex-1">
-          <form onSubmit={handleSave} className="space-y-8">
 
-            {/* ═══════════════ SEÇÃO 1: FINANÇAS DO CICLO ═══════════════ */}
-            <Section icon={CreditCard} iconColor="bg-gray-700 dark:bg-gray-600" title="Finanças do Ciclo">
+        {/* Navegação em Abas (apenas fora do primeiro acesso) */}
+        {!isOnboarding && (
+          <div className="px-6 sm:px-7 pt-4 pb-1 shrink-0">
+            <div className="grid grid-cols-3 gap-1 p-1 bg-gray-100 dark:bg-gray-800 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setActiveTab('budget')}
+                className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  activeTab === 'budget'
+                    ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                }`}
+              >
+                <CreditCard size={13} /> Orçamento
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('preferences')}
+                className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  activeTab === 'preferences'
+                    ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                }`}
+              >
+                <CalendarCog size={13} /> Preferências
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('data')}
+                className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  activeTab === 'data'
+                    ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'
+                }`}
+              >
+                <ShieldCheck size={13} /> Dados
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Corpo com Rolagem */}
+        <div className="overflow-y-auto p-6 sm:p-7 pt-5 flex-1">
+          {formError && (
+            <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 text-xs font-semibold text-red-700 dark:text-red-300">
+              {formError}
+            </div>
+          )}
+
+          {/* ABA 1: ORÇAMENTO (ou Onboarding Enxuto) */}
+          {(isOnboarding || activeTab === 'budget') && (
+            <form onSubmit={handleSave} className="space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">Renda Mensal (Teto)</label>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
+                  Renda Mensal (Teto para Gastar)
+                </label>
                 <div className="relative">
                   <span className="absolute left-4 top-3.5 text-gray-400 dark:text-gray-500 font-semibold text-sm">R$</span>
                   <CurrencyInput
                     value={incomeInput}
-                    onChange={setIncomeInput}
+                    onChange={(val) => {
+                      setIncomeInput(val);
+                      if (formError) setFormError('');
+                    }}
                     className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3.5 pl-11 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none text-base font-semibold text-gray-900 dark:text-white placeholder-gray-300 dark:placeholder-gray-600"
                     placeholder="0,00"
                     required
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">Fatura Atual (Gasto Passado)</label>
-                <div className="relative">
-                  <span className="absolute left-4 top-3.5 text-red-400 dark:text-red-500 font-semibold text-sm">R$</span>
-                  <CurrencyInput
-                    value={billInput}
-                    onChange={setBillInput}
-                    className="w-full bg-red-50/50 dark:bg-red-900/10 border border-red-100 dark:border-red-900/30 rounded-xl p-3.5 pl-11 focus:ring-2 focus:ring-red-400 focus:border-transparent outline-none text-base font-semibold text-red-600 dark:text-red-400 placeholder-gray-300 dark:placeholder-gray-600"
-                    placeholder="0,00"
                   />
                 </div>
               </div>
@@ -210,17 +409,15 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
                     placeholder="0,00"
                   />
                 </div>
-                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">Opcional. Quanto quer "blindar" do limite?</p>
+                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">
+                  Opcional. Quanto quer &quot;blindar&quot; do seu limite mensal?
+                </p>
               </div>
-            </Section>
 
-            {/* Separador */}
-            <div className="border-t border-gray-100 dark:border-gray-800" />
-
-            {/* ═══════════════ SEÇÃO: VALE REFEIÇÃO ═══════════════ */}
-            <Section icon={Utensils} iconColor="bg-orange-500 dark:bg-orange-600" title="Vale Refeição (VR / VA)">
               <div>
-                <label className="block text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1.5 uppercase tracking-wider">Saldo Atual em Benefício (VR/VA)</label>
+                <label className="block text-xs font-semibold text-orange-600 dark:text-orange-400 mb-1.5 uppercase tracking-wider flex items-center gap-1">
+                  <Utensils size={12} /> Saldo Atual em Benefício (VR/VA)
+                </label>
                 <div className="relative">
                   <span className="absolute left-4 top-3.5 text-orange-400 dark:text-orange-500 font-semibold text-sm">R$</span>
                   <CurrencyInput
@@ -234,66 +431,144 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
                   />
                 </div>
                 <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">
-                  Opcional. Informe o saldo disponível hoje no cartão VR/VA (o saldo não utilizado avança para o próximo ciclo).
+                  Opcional. Informe o saldo disponível hoje no VR/VA (o que sobrar avança para o próximo mês).
                 </p>
-                {(mealExpensesSum > 0 || mealCommitmentsInCycle > 0 || mealIncomesSum > 0) && (
+                {hasMealMovementsInCycle && (
                   <p className="text-[10px] text-orange-600 dark:text-orange-400 mt-1 ml-1 font-medium">
                     Movimentações de VR deste ciclo já estão contabilizadas — informe apenas o saldo atual real do cartão.
                   </p>
                 )}
               </div>
-            </Section>
 
-            {/* Separador */}
-            <div className="border-t border-gray-100 dark:border-gray-800" />
+              {/* Opção recolhível: Fatura Atual (Gasto Passado) */}
+              <div className="border border-gray-100 dark:border-gray-800 rounded-2xl overflow-hidden bg-gray-50/50 dark:bg-gray-800/30">
+                <button
+                  type="button"
+                  onClick={() => setShowInitialBill(prev => !prev)}
+                  className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-gray-100/70 dark:hover:bg-gray-800/60 transition-colors"
+                >
+                  <div>
+                    <span className="text-xs font-bold text-gray-700 dark:text-gray-200 block">
+                      Comecei no meio do mês (já gastei antes do app)
+                    </span>
+                    <span className="text-[10px] text-gray-400 dark:text-gray-500">
+                      {showInitialBill && Number(billInput) > 0
+                        ? 'Fatura inicial ativa neste ciclo'
+                        : 'Opcional • Descontar gastos anteriores deste ciclo'}
+                    </span>
+                  </div>
+                  <span className="text-gray-400 dark:text-gray-500 shrink-0 ml-2">
+                    {showInitialBill ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </span>
+                </button>
 
-            {/* ═══════════════ SEÇÃO 3: PREFERÊNCIAS ═══════════════ */}
-            <Section icon={CalendarCog} iconColor="bg-violet-600 dark:bg-violet-500" title="Preferências">
+                {showInitialBill && (
+                  <div className="px-4 pb-4 pt-1 border-t border-gray-100 dark:border-gray-800">
+                    <label className="block text-[11px] font-semibold text-red-500 dark:text-red-400 mb-1.5 uppercase tracking-wider">
+                      Fatura Atual (Gasto Passado)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-4 top-3.5 text-red-400 dark:text-red-500 font-semibold text-sm">R$</span>
+                      <CurrencyInput
+                        value={billInput}
+                        onChange={setBillInput}
+                        className="w-full bg-white dark:bg-gray-900 border border-red-100 dark:border-red-900/40 rounded-xl p-3.5 pl-11 focus:ring-2 focus:ring-red-400 focus:border-transparent outline-none text-base font-semibold text-red-600 dark:text-red-400 placeholder-gray-300 dark:placeholder-gray-600"
+                        placeholder="0,00"
+                      />
+                    </div>
+                    <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">
+                      Esse valor é abatido apenas deste mês e aparece identificado no cabeçalho e na planilha.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="w-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-bold text-base py-4 rounded-2xl hover:bg-black dark:hover:bg-gray-200 active:scale-[0.98] transition-all shadow-md"
+              >
+                {isOnboarding ? 'Começar a Usar' : 'Salvar Configurações'}
+              </button>
+            </form>
+          )}
+
+          {/* ABA 2: PREFERÊNCIAS */}
+          {!isOnboarding && activeTab === 'preferences' && (
+            <form onSubmit={handleSave} className="space-y-6">
               <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">Dia de Fechamento da Fatura</label>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
+                  Dia de Fechamento da Fatura
+                </label>
                 <input
                   type="number"
                   min="1"
                   max="31"
                   value={closingDayInput}
-                  onChange={(e) => setClosingDayInput(e.target.value)}
+                  onChange={(e) => {
+                    setClosingDayInput(e.target.value);
+                    if (formError) setFormError('');
+                  }}
                   className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-xl p-3.5 focus:ring-2 focus:ring-violet-500 focus:border-transparent outline-none text-base font-semibold text-gray-900 dark:text-white placeholder-gray-300 dark:placeholder-gray-600"
                   placeholder="Ex: 28"
                 />
-                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">Vazio = Mês civil (1 a 31).</p>
+                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">
+                  Deixe vazio (ou 1) para usar o mês civil (dia 1 até o último dia do mês).
+                </p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">Distribuição do Orçamento</label>
-                <div className="flex gap-2 p-1 bg-gray-100 dark:bg-gray-800 rounded-xl">
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2 uppercase tracking-wider">
+                  Distribuição Semanal ({formatCycleId(selectedCycleId)})
+                </label>
+                <div className="space-y-2">
                   <button
                     type="button"
                     onClick={() => setBudgetModeInput('equal')}
-                    className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-bold transition-all ${
+                    className={`w-full text-left p-3.5 rounded-xl border-2 transition-all ${
                       budgetModeInput === 'equal'
-                        ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm dark:shadow-none'
-                        : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'
+                        ? 'bg-violet-50/60 dark:bg-violet-900/20 border-violet-500 dark:border-violet-500'
+                        : 'bg-gray-50 dark:bg-gray-800 border-gray-100 dark:border-gray-700 hover:border-gray-200 dark:hover:border-gray-600'
                     }`}
                   >
-                    Otimizado (Igual)
+                    <div className="flex items-center justify-between">
+                      <span className={`text-xs font-bold ${budgetModeInput === 'equal' ? 'text-violet-700 dark:text-violet-300' : 'text-gray-800 dark:text-gray-200'}`}>
+                        Igual por Semana
+                      </span>
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">
+                        Recomendado
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+                      Divide o orçamento em parcelas iguais entre as semanas e agrupa sobras finais de até 3 dias.
+                    </p>
                   </button>
+
                   <button
                     type="button"
                     onClick={() => setBudgetModeInput('daily')}
-                    className={`flex-1 py-2.5 px-3 rounded-lg text-xs font-bold transition-all ${
+                    className={`w-full text-left p-3.5 rounded-xl border-2 transition-all ${
                       budgetModeInput === 'daily'
-                        ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm dark:shadow-none'
-                        : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'
+                        ? 'bg-violet-50/60 dark:bg-violet-900/20 border-violet-500 dark:border-violet-500'
+                        : 'bg-gray-50 dark:bg-gray-800 border-gray-100 dark:border-gray-700 hover:border-gray-200 dark:hover:border-gray-600'
                     }`}
                   >
-                    Padrão (Proporcional)
+                    <span className={`text-xs font-bold block ${budgetModeInput === 'daily' ? 'text-violet-700 dark:text-violet-300' : 'text-gray-800 dark:text-gray-200'}`}>
+                      Proporcional aos Dias
+                    </span>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+                      Calcula o valor de cada semana proporcionalmente à quantidade exata de dias que ela possui.
+                    </p>
                   </button>
                 </div>
-                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1 ml-1">Como dividir o dinheiro entre as semanas.</p>
+                <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1.5 ml-1">
+                  Salvo por ciclo — alterar aqui não refatia meses passados.
+                </p>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">Aparência do Aplicativo</label>
+                <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
+                  Aparência do Aplicativo
+                </label>
                 <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 dark:bg-gray-800 rounded-xl border border-gray-200/60 dark:border-gray-700/60">
                   <button
                     type="button"
@@ -321,61 +596,88 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
                   </button>
                 </div>
               </div>
-            </Section>
 
-            {/* ═══════════════ BOTÃO SALVAR ═══════════════ */}
-            <button
-              type="submit"
-              className="w-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-bold text-base py-4 rounded-2xl hover:bg-black dark:hover:bg-gray-200 active:scale-[0.98] transition-all shadow-md"
-            >
-              Salvar Configurações
-            </button>
-          </form>
+              <button
+                type="submit"
+                className="w-full bg-gray-900 dark:bg-white text-white dark:text-gray-900 font-bold text-base py-4 rounded-2xl hover:bg-black dark:hover:bg-gray-200 active:scale-[0.98] transition-all shadow-md"
+              >
+                Salvar Preferências
+              </button>
+            </form>
+          )}
 
-          {/* Separador final */}
-          <div className="border-t border-gray-100 dark:border-gray-800 mt-8" />
-
-          {/* ═══════════════ SEÇÃO 4: SEGURANÇA ═══════════════ */}
-          <div className="pt-6 pb-2">
-            <Section icon={ShieldCheck} iconColor="bg-amber-500 dark:bg-amber-600" title="Segurança e Relatórios">
-              <p className="text-[11px] text-gray-400 dark:text-gray-500 leading-relaxed">
-                Seus dados ficam salvos apenas neste navegador. Você pode gerar planilhas ou fazer backup de segurança.
+          {/* ABA 3: DADOS & BACKUP */}
+          {!isOnboarding && activeTab === 'data' && (
+            <div className="space-y-4">
+              <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                Seus dados ficam salvos localmente apenas neste navegador. Exporte relatórios completos em Excel ou mantenha backups de segurança.
               </p>
-              <div className="grid grid-cols-3 gap-2">
-                <button 
-                  type="button"
-                  onClick={handleExportExcel}
-                  className="flex flex-col items-center justify-center gap-1.5 py-3 px-1 bg-emerald-50 dark:bg-emerald-900/20 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 rounded-xl font-bold text-[10px] uppercase tracking-wider transition-colors border border-emerald-200 dark:border-emerald-800/30 shadow-sm"
-                >
-                  <FileSpreadsheet size={18} className="text-emerald-600 dark:text-emerald-500" />
-                  Planilha
-                </button>
-                <button 
+
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="w-full flex items-center gap-3.5 p-4 bg-emerald-50 dark:bg-emerald-900/20 hover:bg-emerald-100 dark:hover:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800/40 rounded-2xl text-left transition-all active:scale-[0.99]"
+              >
+                <div className="p-2.5 bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 rounded-xl shrink-0">
+                  <FileSpreadsheet size={22} />
+                </div>
+                <div>
+                  <span className="text-sm font-bold text-emerald-800 dark:text-emerald-300 block">
+                    Exportar Planilha Excel (.xlsx)
+                  </span>
+                  <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80 block mt-0.5">
+                    Inclui Resumo do Ciclo, gastos semanais, parcelamentos, contas fixas, extras mensais e fatura inicial.
+                  </span>
+                </div>
+              </button>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
                   type="button"
                   onClick={handleExport}
-                  className="flex flex-col items-center justify-center gap-1.5 py-3 px-1 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl font-bold text-[10px] uppercase tracking-wider transition-colors border border-gray-200 dark:border-gray-700 shadow-sm"
+                  className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700/80 border border-gray-200 dark:border-gray-700 rounded-2xl text-left transition-all active:scale-[0.99]"
                 >
-                  <Download size={18} className="text-gray-500 dark:text-gray-400" />
-                  Backup
+                  <div className="p-2 bg-gray-200/70 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-xl shrink-0">
+                    <Download size={18} />
+                  </div>
+                  <div>
+                    <span className="text-xs font-bold text-gray-800 dark:text-gray-100 block">
+                      Fazer Backup (.json)
+                    </span>
+                    <span className="text-[10px] text-gray-400 dark:text-gray-500 block mt-0.5">
+                      Salva todo o histórico
+                    </span>
+                  </div>
                 </button>
-                <button 
+
+                <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center gap-1.5 py-3 px-1 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl font-bold text-[10px] uppercase tracking-wider transition-colors border border-gray-200 dark:border-gray-700 shadow-sm"
+                  className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700/80 border border-gray-200 dark:border-gray-700 rounded-2xl text-left transition-all active:scale-[0.99]"
                 >
-                  <Upload size={18} className="text-blue-500 dark:text-blue-400" />
-                  Restaurar
+                  <div className="p-2 bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 rounded-xl shrink-0">
+                    <Upload size={18} />
+                  </div>
+                  <div>
+                    <span className="text-xs font-bold text-gray-800 dark:text-gray-100 block">
+                      Restaurar Backup
+                    </span>
+                    <span className="text-[10px] text-gray-400 dark:text-gray-500 block mt-0.5">
+                      Importar arquivo .json
+                    </span>
+                  </div>
                 </button>
-                <input 
-                  type="file" 
-                  accept=".json" 
-                  className="hidden" 
+
+                <input
+                  type="file"
+                  accept=".json"
+                  className="hidden"
                   ref={fileInputRef}
                   onChange={handleImport}
                 />
               </div>
-            </Section>
-          </div>
+            </div>
+          )}
         </div>
 
       </div>

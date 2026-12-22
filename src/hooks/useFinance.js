@@ -194,12 +194,16 @@ export function useFinance() {
         delete parsed.closingDay;
       }
 
-      // Migração: remove initialBankBalance legado de cycleSettings e normaliza fontes 'bank' -> 'credit'
+      // Migração: remove initialBankBalance legado de cycleSettings, propaga budgetMode por ciclo e normaliza fontes 'bank' -> 'credit'
+      const legacyBudgetMode = parsed.budgetMode === 'daily' ? 'daily' : 'equal';
       const normalizedCycleSettings = {};
       for (const [id, settings] of Object.entries(parsed.cycleSettings || {})) {
         if (settings && typeof settings === 'object') {
           const rest = { ...settings };
           delete rest.initialBankBalance;
+          if (!rest.budgetMode) {
+            rest.budgetMode = legacyBudgetMode;
+          }
           normalizedCycleSettings[id] = rest;
         }
       }
@@ -259,7 +263,8 @@ export function useFinance() {
         initialBill: 0,
         savingsGoal: lastSettings.savingsGoal,
         hasClosingDay: hasClosing,
-        closingDay: hasClosing ? normalizeClosingDay(lastSettings.closingDay) : null
+        closingDay: hasClosing ? normalizeClosingDay(lastSettings.closingDay) : null,
+        budgetMode: lastSettings.budgetMode === 'daily' ? 'daily' : 'equal'
       };
     }
     return {
@@ -267,7 +272,8 @@ export function useFinance() {
       initialBill: 0,
       savingsGoal: 0,
       hasClosingDay: false,
-      closingDay: null
+      closingDay: null,
+      budgetMode: undefined
     };
   }, [state.cycleSettings, selectedCycleId]);
 
@@ -294,9 +300,10 @@ export function useFinance() {
       initialBill: cycleSetting.initialBill ?? fallbackSettings.initialBill ?? 0,
       savingsGoal: cycleSetting.savingsGoal ?? fallbackSettings.savingsGoal ?? 0,
       closingDay: resolvedClosingDay,
+      budgetMode: cycleSetting.budgetMode ?? fallbackSettings.budgetMode ?? state.budgetMode ?? 'equal',
       initialMealBalance: resolvedInitialMealBalance
     };
-  }, [state.cycleSettings, selectedCycleId, fallbackSettings, resolvedInitialMealBalance]);
+  }, [state.cycleSettings, selectedCycleId, fallbackSettings, state.budgetMode, resolvedInitialMealBalance]);
 
   const prevCycleId = useMemo(() => getPreviousCycleId(selectedCycleId), [selectedCycleId]);
 
@@ -318,6 +325,7 @@ export function useFinance() {
   const updateMonthlyIncome = (newIncome, newInitialBill = 0, newClosingDay = null, newSavingsGoal = 0, newBudgetMode = 'equal', newMealBalance = 0, options = {}) => {
     const { preserveMealBalance = false } = options;
     const normalizedClosing = normalizeClosingDay(newClosingDay);
+    const normalizedBudgetMode = newBudgetMode === 'daily' ? 'daily' : 'equal';
     const roundedIncome = roundCurrency(newIncome);
     const roundedInitialBill = roundCurrency(newInitialBill);
     const roundedSavingsGoal = roundCurrency(newSavingsGoal);
@@ -365,6 +373,7 @@ export function useFinance() {
         initialBill: roundedInitialBill,
         savingsGoal: roundedSavingsGoal,
         closingDay: normalizedClosing,
+        budgetMode: normalizedBudgetMode,
         initialMealBalance: initialMeal
       };
     };
@@ -412,7 +421,6 @@ export function useFinance() {
         }
         return {
           ...prevState,
-          budgetMode: newBudgetMode,
           cycleSettings: nextSettings
         };
       });
@@ -421,7 +429,6 @@ export function useFinance() {
 
     setState((prevState) => ({
       ...prevState,
-      budgetMode: newBudgetMode,
       cycleSettings: {
         ...prevState.cycleSettings,
         [selectedCycleId]: buildCycleEntry(
@@ -447,6 +454,16 @@ export function useFinance() {
       year--;
     }
     setSelectedCycleId(`${year}-${String(month).padStart(2, '0')}`);
+  };
+
+  const currentTodayCycleId = useMemo(
+    () => getCurrentCycleId(state.cycleSettings, new Date()),
+    [state.cycleSettings]
+  );
+  const isViewingCurrentCycle = selectedCycleId === currentTodayCycleId;
+
+  const goToCurrentCycle = () => {
+    setSelectedCycleId(getCurrentCycleId(state.cycleSettings, new Date()));
   };
 
   // ----- DESPESAS -----
@@ -686,7 +703,7 @@ export function useFinance() {
       monthlyIncome: currentSettings.monthlyIncome,
       initialBill: currentSettings.initialBill,
       savingsGoal: currentSettings.savingsGoal,
-      budgetMode: state.budgetMode,
+      budgetMode: currentSettings.budgetMode,
       currentCycleExpenses,
       currentCycleExtraIncome,
       cycleInfo,
@@ -698,7 +715,7 @@ export function useFinance() {
     currentSettings.monthlyIncome,
     currentSettings.initialBill,
     currentSettings.savingsGoal,
-    state.budgetMode,
+    currentSettings.budgetMode,
     currentCycleExpenses,
     currentCycleExtraIncome,
     cycleInfo,
@@ -707,7 +724,122 @@ export function useFinance() {
     netMealCycleBudget
   ]);
 
+  const updateTransaction = (id, previousType, updatedData) => {
+    const nextType = updatedData.type === 'income' ? 'income' : 'expense';
+    const nextSource = updatedData.source === 'meal' ? 'meal' : 'credit';
+    const nextWeekNumber = Number(updatedData.weekNumber);
+    const targetWeekObj = weeklyData.find(w => w.weekNumber === nextWeekNumber);
+
+    setState((prevState) => {
+      const sourceList = previousType === 'income' ? prevState.extraIncome : prevState.expenses;
+      const existing = sourceList.find(item => item.id === id);
+      if (!existing) return prevState;
+
+      // Mantém a data original quando o usuário não mudou a semana do lançamento
+      const existingWeekObj = weeklyData.find(w => {
+        const d = new Date(existing.date);
+        const m = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const st = new Date(w.startDateStr);
+        const en = new Date(w.endDateStr);
+        const stM = new Date(st.getFullYear(), st.getMonth(), st.getDate()).getTime();
+        const enM = new Date(en.getFullYear(), en.getMonth(), en.getDate()).getTime();
+        return m >= stM && m <= enM;
+      });
+      const sameWeek = existingWeekObj && existingWeekObj.weekNumber === nextWeekNumber;
+      const nextDate = sameWeek
+        ? existing.date
+        : (targetWeekObj ? getTransactionDateForWeek(targetWeekObj) : (updatedData.targetDate || existing.date));
+
+      const updatedItem = {
+        ...existing,
+        description: updatedData.description.trim(),
+        amount: roundCurrency(updatedData.amount),
+        weekNumber: nextWeekNumber || existing.weekNumber,
+        type: nextType,
+        source: nextSource,
+        date: nextDate
+      };
+
+      if (previousType === nextType) {
+        if (nextType === 'income') {
+          return {
+            ...prevState,
+            extraIncome: prevState.extraIncome.map(item => (item.id === id ? updatedItem : item))
+          };
+        }
+        return {
+          ...prevState,
+          expenses: prevState.expenses.map(item => (item.id === id ? updatedItem : item))
+        };
+      }
+
+      if (nextType === 'income') {
+        return {
+          ...prevState,
+          expenses: prevState.expenses.filter(item => item.id !== id),
+          extraIncome: [...prevState.extraIncome, updatedItem]
+        };
+      }
+
+      return {
+        ...prevState,
+        extraIncome: prevState.extraIncome.filter(item => item.id !== id),
+        expenses: [...prevState.expenses, updatedItem]
+      };
+    });
+  };
+
+  const restoreTransaction = (item, isIncome) => {
+    if (!item || !item.id) return;
+    setState((prevState) => {
+      if (isIncome) {
+        if (prevState.extraIncome.some(i => i.id === item.id)) return prevState;
+        return {
+          ...prevState,
+          extraIncome: [...prevState.extraIncome, item]
+        };
+      }
+      if (prevState.expenses.some(e => e.id === item.id)) return prevState;
+      return {
+        ...prevState,
+        expenses: [...prevState.expenses, item]
+      };
+    });
+  };
+
   const receivePendingIncome = (id, targetWeek, targetSource = 'credit') => {
+    const resolvedSource = targetSource === 'meal' ? 'meal' : 'credit';
+
+    // Permite aplicar o dinheiro recebido no mês inteiro (diluído entre todas as semanas)
+    if (targetWeek === 'month') {
+      setState((prevState) => {
+        const pendingItem = prevState.pendingIncomes.find((item) => item.id === id);
+        if (!pendingItem) return prevState;
+
+        const roundedAmount = roundCurrency(pendingItem.amount);
+        return {
+          ...prevState,
+          pendingIncomes: prevState.pendingIncomes.filter((item) => item.id !== id),
+          installments: [
+            ...(prevState.installments || []),
+            {
+              description: pendingItem.description,
+              direction: 'income',
+              totalAmount: roundedAmount,
+              installmentAmount: roundedAmount,
+              installmentCount: 1,
+              isRecurring: false,
+              source: resolvedSource,
+              startCycleId: selectedCycleId,
+              id: crypto.randomUUID(),
+              createdAt: new Date().toISOString()
+            }
+          ]
+        };
+      });
+      return;
+    }
+
     const targetWeekObj =
       weeklyData.find(w => w.weekNumber === Number(targetWeek)) ||
       weeklyData.find(w => w.status === 'current') ||
@@ -733,7 +865,7 @@ export function useFinance() {
             amount: roundCurrency(pendingItem.amount),
             weekNumber: resolvedWeekNumber,
             type: 'income',
-            source: targetSource === 'meal' ? 'meal' : 'credit',
+            source: resolvedSource,
             id: crypto.randomUUID(),
             date: txDate
           }
@@ -807,13 +939,20 @@ export function useFinance() {
   const totalAllExtraIncomeCents =
     totalExtraIncomeCreditCents + creditMonthlyIncomesCents + mealIncomesCents;
   const totalExtraIncomeAll = fromCents(totalAllExtraIncomeCents);
+  const hasMeal =
+    toCents(currentSettings.initialMealBalance) > 0 ||
+    currentMealBalanceCents !== 0 ||
+    mealExpensesCents > 0 ||
+    mealCommitmentsCents > 0 ||
+    mealIncomesCents > 0;
 
   return {
     monthlyIncome: currentSettings.monthlyIncome,
     initialBill: currentSettings.initialBill,
     savingsGoal: currentSettings.savingsGoal,
     closingDay: currentSettings.closingDay,
-    budgetMode: state.budgetMode,
+    budgetMode: currentSettings.budgetMode,
+    hasMeal,
     initialMealBalance: currentSettings.initialMealBalance,
     currentMealBalance,
     mealExpensesSum,
@@ -833,13 +972,17 @@ export function useFinance() {
     deleteExpense,
     addExtraIncome,
     deleteExtraIncome,
+    updateTransaction,
+    restoreTransaction,
     addPendingIncome,
     deletePendingIncome,
     receivePendingIncome,
     weeklyData,
     cycleInfo,
     selectedCycleId,
+    isViewingCurrentCycle,
     changeCycle,
+    goToCurrentCycle,
     cycleSettings: state.cycleSettings,
     installments: installmentsWithCycleInfo,
     activeInstallmentsCount: installmentsWithCycleInfo.filter(i => i.cycleInfo.isActive).length,

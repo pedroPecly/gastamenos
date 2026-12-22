@@ -22,6 +22,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
     totalFutureInstallmentDebt,
     totalMonthlyIncomeInCycle,
     totalFutureInstallmentReceivable,
+    hasMeal,
     selectedCycleId,
     addInstallment,
     deleteInstallment,
@@ -33,6 +34,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
   const [description, setDescription] = useState('');
   const [type, setType] = useState('installment'); // 'single' (1x) | 'installment' (parcelada) | 'recurring' (conta fixa)
   const [source, setSource] = useState('credit'); // 'credit' (cartão) | 'meal' (VR)
+  const [showMealSelector, setShowMealSelector] = useState(false);
   const [amountMode, setAmountMode] = useState('total'); // 'total' (valor total) | 'installment' (valor da parcela)
   const [amount, setAmount] = useState('');
   const [preservedTotalAmount, setPreservedTotalAmount] = useState(null);
@@ -44,11 +46,13 @@ export default function InstallmentsModal({ isOpen, onClose }) {
   const effectiveStartCycle = customStartCycle || selectedCycleId;
   const parsedInstallmentCount = Math.min(72, Math.max(1, parseInt(installmentCountInput, 10) || 1));
   const isIncomeDirection = direction === 'income';
+  const showSourceSelector = hasMeal || source === 'meal' || showMealSelector;
 
   const openAddForm = (initialDirection = 'expense') => {
     setDirection(initialDirection);
     setType(initialDirection === 'income' ? 'single' : 'installment');
     setSource('credit');
+    setShowMealSelector(false);
     setAmountMode('total');
     setAmount('');
     setPreservedTotalAmount(null);
@@ -63,6 +67,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
     setDescription('');
     setType('installment');
     setSource('credit');
+    setShowMealSelector(false);
     setAmountMode('total');
     setAmount('');
     setPreservedTotalAmount(null);
@@ -646,38 +651,53 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                   </div>
                 )}
 
-                {/* Origem / Destino */}
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
-                    {isIncomeDirection ? 'Onde entra esse dinheiro?' : 'Onde é cobrado?'}
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
+                {/* Origem / Destino (oculta quando o usuário não utiliza VR) */}
+                {showSourceSelector ? (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
+                      {isIncomeDirection ? 'Onde entra esse dinheiro?' : 'Onde é cobrado?'}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSource('credit')}
+                        className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold border-2 transition-all ${
+                          source === 'credit'
+                            ? (isIncomeDirection
+                              ? 'bg-white dark:bg-gray-700 border-emerald-500 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                              : 'bg-white dark:bg-gray-700 border-purple-500 text-purple-700 dark:text-purple-300 shadow-sm')
+                            : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400'
+                        }`}
+                      >
+                        <CreditCard size={14} /> Cartão
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSource('meal')}
+                        className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold border-2 transition-all ${
+                          source === 'meal'
+                            ? 'bg-white dark:bg-gray-700 border-orange-500 text-orange-600 dark:text-orange-300 shadow-sm'
+                            : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400'
+                        }`}
+                      >
+                        <Utensils size={14} /> VR
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex justify-end">
                     <button
                       type="button"
-                      onClick={() => setSource('credit')}
-                      className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold border-2 transition-all ${
-                        source === 'credit'
-                          ? (isIncomeDirection
-                            ? 'bg-white dark:bg-gray-700 border-emerald-500 text-emerald-700 dark:text-emerald-300 shadow-sm'
-                            : 'bg-white dark:bg-gray-700 border-purple-500 text-purple-700 dark:text-purple-300 shadow-sm')
-                          : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400'
-                      }`}
+                      onClick={() => {
+                        setShowMealSelector(true);
+                        setSource('meal');
+                      }}
+                      className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline flex items-center gap-1"
                     >
-                      <CreditCard size={14} /> Cartão
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSource('meal')}
-                      className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold border-2 transition-all ${
-                        source === 'meal'
-                          ? 'bg-white dark:bg-gray-700 border-orange-500 text-orange-600 dark:text-orange-300 shadow-sm'
-                          : 'bg-white dark:bg-gray-800 border-gray-100 dark:border-gray-700 text-gray-400'
-                      }`}
-                    >
-                      <Utensils size={14} /> VR
+                      <Utensils size={12} /> Usar Vale Refeição (VR)
                     </button>
                   </div>
-                </div>
+                )}
 
                 <button
                   type="submit"

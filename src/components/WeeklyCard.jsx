@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import TransactionItem from './TransactionItem';
-import { formatCurrency, toCents } from '../utils/money';
+import { formatCurrency, toCents, fromCents } from '../utils/money';
 
 const calculateProgress = (balance, budget) => {
   if (budget <= 0) return 0;
@@ -9,14 +9,28 @@ const calculateProgress = (balance, budget) => {
   return Math.min(progress, 100);
 };
 
-export default function WeeklyCard({ week, isExpanded, toggleWeek }) {
-  const { weekNumber, label, budget, balance, status, totalSpent, expensesList, extraIncomeList, totalExtraIncome } = week;
+export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransaction }) {
+  const {
+    weekNumber,
+    label,
+    budget,
+    balance,
+    status,
+    activeDays = 0,
+    adjustment = 0,
+    passedAdjustment = 0,
+    cascadeAdjustment = 0,
+    totalSpent,
+    expensesList,
+    extraIncomeList,
+    totalExtraIncome
+  } = week;
 
   if (status === 'passed') {
     return (
       <div 
         onClick={() => toggleWeek(weekNumber)}
-        className="w-full bg-transparent border border-gray-200 dark:border-gray-800 rounded-2xl p-4 opacity-70 relative overflow-hidden flex flex-col cursor-pointer transition-all hover:bg-gray-50 dark:hover:bg-gray-800/50"
+        className="w-full bg-transparent border border-gray-200 dark:border-gray-800 rounded-2xl p-4 opacity-80 relative overflow-hidden flex flex-col cursor-pointer transition-all hover:bg-gray-50 dark:hover:bg-gray-800/50"
       >
         <div className="flex items-center justify-between">
           <div>
@@ -34,6 +48,11 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek }) {
               <span className="text-lg font-bold text-gray-700 dark:text-gray-200 block leading-none">
                 {formatCurrency(totalSpent)}
               </span>
+              {toCents(totalExtraIncome) > 0 && (
+                <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                  +{formatCurrency(totalExtraIncome)} extra
+                </span>
+              )}
             </div>
             {isExpanded ? <ChevronUp size={20} className="text-gray-400 dark:text-gray-500" /> : <ChevronDown size={20} className="text-gray-400 dark:text-gray-500" />}
           </div>
@@ -46,10 +65,10 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek }) {
             ) : (
               <>
                 {expensesList.map(exp => (
-                  <TransactionItem key={exp.id} transaction={exp} isPassed={true} isIncome={false} />
+                  <TransactionItem key={exp.id} transaction={exp} isPassed={true} isIncome={false} onEdit={onEditTransaction} />
                 ))}
                 {extraIncomeList.map(inc => (
-                  <TransactionItem key={inc.id} transaction={inc} isPassed={true} isIncome={true} />
+                  <TransactionItem key={inc.id} transaction={inc} isPassed={true} isIncome={true} onEdit={onEditTransaction} />
                 ))}
               </>
             )}
@@ -63,6 +82,30 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek }) {
   const isWarning = balance > 0 && balance < budget * 0.2;
   const progress = calculateProgress(balance, budget);
   const isCurrent = status === 'current';
+
+  // Explica ao usuário por que o orçamento desta semana diferiu do valor base
+  const adjustmentCents = toCents(adjustment);
+  const passedAdjCents = toCents(passedAdjustment);
+  const cascadeAdjCents = toCents(cascadeAdjustment);
+  let adjustmentLabel = null;
+  if (adjustmentCents !== 0) {
+    if (cascadeAdjCents < 0 && passedAdjCents === 0) {
+      adjustmentLabel = `-${formatCurrency(Math.abs(cascadeAdjustment))} da semana atual`;
+    } else if (adjustmentCents > 0) {
+      adjustmentLabel = `+${formatCurrency(adjustment)} de sobras anteriores`;
+    } else if (passedAdjCents < 0 && cascadeAdjCents === 0) {
+      adjustmentLabel = `-${formatCurrency(Math.abs(passedAdjustment))} de semanas anteriores`;
+    } else {
+      adjustmentLabel = `${adjustmentCents > 0 ? '+' : '-'}${formatCurrency(Math.abs(adjustment))} de ajuste acumulado`;
+    }
+  }
+
+  // Referência diária segura (piso em centavos para nunca estourar o saldo)
+  const balanceCents = toCents(balance);
+  const dailyAllowance =
+    isCurrent && activeDays > 0 && balanceCents > 0
+      ? fromCents(Math.floor(balanceCents / activeDays))
+      : null;
   
   let textColor = "text-green-500 dark:text-green-400";
   let barColor = "bg-green-500 dark:bg-green-400";
@@ -93,6 +136,15 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek }) {
           <p className="text-xs font-medium text-gray-400 dark:text-gray-500 mt-0.5">
             Orçamento: {formatCurrency(budget)}
           </p>
+          {adjustmentLabel && (
+            <p className={`text-[11px] font-semibold mt-0.5 ${
+              adjustmentCents > 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-amber-600 dark:text-amber-400'
+            }`}>
+              {adjustmentLabel}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="text-right">
@@ -131,9 +183,25 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek }) {
         </div>
       </div>
 
+      {dailyAllowance !== null && (
+        <div className="mt-2.5 pt-2 border-t border-gray-100/80 dark:border-gray-800/80 flex items-center justify-between text-[11px]">
+          <span className="text-gray-400 dark:text-gray-500 font-medium">
+            Média livre ({activeDays === 1 ? 'hoje' : `próx. ${activeDays} dias`})
+          </span>
+          <span className="font-bold text-blue-600 dark:text-blue-400">
+            ~{formatCurrency(dailyAllowance)}/dia
+          </span>
+        </div>
+      )}
+
       {isExpanded && (
         <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2">
-          <h4 className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider mb-3">Lançamentos da Semana</h4>
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Lançamentos da Semana</h4>
+            {(expensesList.length > 0 || extraIncomeList.length > 0) && (
+              <span className="text-[10px] text-gray-400 dark:text-gray-500">Toque para editar</span>
+            )}
+          </div>
           {expensesList.length === 0 && extraIncomeList.length === 0 ? (
             <p className="text-sm text-center text-gray-400 dark:text-gray-500 py-3 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-dashed border-gray-200 dark:border-gray-700">
               Nenhum lançamento nesta semana.
@@ -141,10 +209,10 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek }) {
           ) : (
             <>
               {expensesList.map(exp => (
-                <TransactionItem key={exp.id} transaction={exp} isPassed={false} isIncome={false} />
+                <TransactionItem key={exp.id} transaction={exp} isPassed={false} isIncome={false} onEdit={onEditTransaction} />
               ))}
               {extraIncomeList.map(inc => (
-                <TransactionItem key={inc.id} transaction={inc} isPassed={false} isIncome={true} />
+                <TransactionItem key={inc.id} transaction={inc} isPassed={false} isIncome={true} onEdit={onEditTransaction} />
               ))}
             </>
           )}

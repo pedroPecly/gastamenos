@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { X, HandCoins, CheckCircle2, Trash2, Plus, CreditCard, Utensils } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
+import { useToast } from '../contexts/ToastContext';
+import { formatCurrency, toCents, fromCents } from '../utils/money';
 import CurrencyInput from './CurrencyInput';
 
 export default function PendingIncomesModal({ isOpen, onClose }) {
-  const { pendingIncomes, addPendingIncome, deletePendingIncome, receivePendingIncome, weeklyData } = useFinance();
+  const { pendingIncomes, addPendingIncome, deletePendingIncome, receivePendingIncome, weeklyData, hasMeal } = useFinance();
+  const { showToast } = useToast();
 
   const [isAdding, setIsAdding] = useState(false);
   const [description, setDescription] = useState('');
@@ -15,12 +18,20 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
   const [receivingId, setReceivingId] = useState(null);
   const [receiveWeek, setReceiveWeek] = useState('');
   const [receiveSource, setReceiveSource] = useState('credit');
+  const [showMealSelector, setShowMealSelector] = useState(false);
+
+  const showSourceSelector = hasMeal || receiveSource === 'meal' || showMealSelector;
 
   const defaultWeek = weeklyData.find(w => w.status === 'current')?.weekNumber || (weeklyData[0]?.weekNumber || 1);
   const effectiveReceiveWeek =
-    receiveWeek && weeklyData.some(w => w.weekNumber === Number(receiveWeek))
-      ? receiveWeek
-      : defaultWeek;
+    receiveWeek === 'month'
+      ? 'month'
+      : (receiveWeek && weeklyData.some(w => w.weekNumber === Number(receiveWeek))
+        ? receiveWeek
+        : defaultWeek);
+  const pendingTotal = fromCents(
+    pendingIncomes.reduce((acc, curr) => acc + toCents(curr.amount), 0)
+  );
 
   if (!isOpen) return null;
 
@@ -32,6 +43,7 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
     setDate('');
     setReceiveWeek('');
     setReceiveSource('credit');
+    setShowMealSelector(false);
     onClose();
   };
 
@@ -53,10 +65,20 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
   const handleReceiveSubmit = (e, id) => {
     e.preventDefault();
     if (effectiveReceiveWeek) {
-      receivePendingIncome(id, Number(effectiveReceiveWeek), receiveSource);
+      const targetAllocation = effectiveReceiveWeek === 'month' ? 'month' : Number(effectiveReceiveWeek);
+      receivePendingIncome(id, targetAllocation, receiveSource);
+      showToast({
+        message:
+          targetAllocation === 'month'
+            ? 'Valor recebido e diluído no mês inteiro!'
+            : `Valor recebido na Semana ${targetAllocation}!`,
+        type: 'success',
+        duration: 3000
+      });
       setReceivingId(null);
       setReceiveWeek('');
       setReceiveSource('credit');
+      setShowMealSelector(false);
     }
   };
 
@@ -72,7 +94,7 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
             </h3>
             {pendingIncomes.length > 0 && (
               <span className="text-sm font-semibold text-amber-500 mt-1">
-                Total acumulado: R$ {pendingIncomes.reduce((acc, curr) => acc + curr.amount, 0).toFixed(2)}
+                Total acumulado: {formatCurrency(pendingTotal)}
               </span>
             )}
           </div>
@@ -153,39 +175,56 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
                     <form onSubmit={(e) => handleReceiveSubmit(e, item.id)} className="space-y-3 animate-fade-in">
                       <div className="flex justify-between items-center mb-2">
                         <span className="text-sm font-bold text-gray-800 dark:text-gray-200">Recebendo: {item.description}</span>
-                        <span className="text-emerald-500 font-bold">+ R$ {item.amount.toFixed(2)}</span>
+                        <span className="text-emerald-500 font-bold">+{formatCurrency(item.amount)}</span>
                       </div>
                       
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[10px] font-semibold text-gray-500 dark:text-gray-400 mb-1 uppercase">Destino</label>
-                          <div className="flex gap-1 bg-gray-100 dark:bg-gray-900 p-1 rounded-lg">
-                            <button
-                              type="button"
-                              onClick={() => setReceiveSource('credit')}
-                              className={`flex-1 flex justify-center py-1.5 rounded-md transition-colors ${receiveSource === 'credit' ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-800 dark:text-white' : 'text-gray-400'}`}
-                              title="Cartão/Ciclo"
-                            >
-                              <CreditCard size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setReceiveSource('meal')}
-                              className={`flex-1 flex justify-center py-1.5 rounded-md transition-colors ${receiveSource === 'meal' ? 'bg-white dark:bg-gray-700 shadow-sm text-orange-500' : 'text-gray-400'}`}
-                              title="Vale Refeição (VR)"
-                            >
-                              <Utensils size={14} />
-                            </button>
+                      <div className={showSourceSelector ? 'grid grid-cols-2 gap-3' : 'space-y-2'}>
+                        {showSourceSelector && (
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-500 dark:text-gray-400 mb-1 uppercase">Destino</label>
+                            <div className="flex gap-1 bg-gray-100 dark:bg-gray-900 p-1 rounded-lg">
+                              <button
+                                type="button"
+                                onClick={() => setReceiveSource('credit')}
+                                className={`flex-1 flex justify-center py-1.5 rounded-md transition-colors ${receiveSource === 'credit' ? 'bg-white dark:bg-gray-700 shadow-sm text-gray-800 dark:text-white' : 'text-gray-400'}`}
+                                title="Cartão/Ciclo"
+                              >
+                                <CreditCard size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setReceiveSource('meal')}
+                                className={`flex-1 flex justify-center py-1.5 rounded-md transition-colors ${receiveSource === 'meal' ? 'bg-white dark:bg-gray-700 shadow-sm text-orange-500' : 'text-gray-400'}`}
+                                title="Vale Refeição (VR)"
+                              >
+                                <Utensils size={14} />
+                              </button>
+                            </div>
                           </div>
-                        </div>
+                        )}
 
                         <div>
-                          <label className="block text-[10px] font-semibold text-gray-500 dark:text-gray-400 mb-1 uppercase">Semana</label>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="block text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase">Onde aplicar</label>
+                            {!showSourceSelector && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowMealSelector(true);
+                                  setReceiveSource('meal');
+                                }}
+                                className="text-[10px] font-semibold text-orange-600 dark:text-orange-400 hover:underline flex items-center gap-0.5"
+                              >
+                                <Utensils size={10} /> Receber no VR
+                              </button>
+                            )}
+                          </div>
                           <select 
                             value={effectiveReceiveWeek} 
                             onChange={(e) => setReceiveWeek(e.target.value)}
                             className="w-full bg-gray-100 dark:bg-gray-900 border-0 rounded-lg p-1.5 text-xs font-semibold text-gray-800 dark:text-gray-200 outline-none focus:ring-1 focus:ring-emerald-500 h-[28px]"
                           >
+                            <option value="month">Mês inteiro (diluído)</option>
                             {weeklyData.map(w => (
                               <option key={w.weekNumber} value={w.weekNumber}>Semana {w.weekNumber}</option>
                             ))}
@@ -208,7 +247,7 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
                           <p className="text-xs text-gray-400 mt-1">Registrado em {new Date(item.date).toLocaleDateString('pt-BR')}</p>
                         </div>
                         <span className="font-bold text-amber-500 bg-amber-50 dark:bg-amber-900/20 px-2.5 py-1 rounded-lg text-sm">
-                          R$ {item.amount.toFixed(2)}
+                          {formatCurrency(item.amount)}
                         </span>
                       </div>
                       
