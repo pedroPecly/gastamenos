@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { X, HandCoins, CheckCircle2, Trash2, Plus, CreditCard, Utensils } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 import { useToast } from '../contexts/ToastContext';
+import { useModalDismiss } from '../hooks/useModalDismiss';
 import { formatCurrency, toCents, fromCents } from '../utils/money';
 import CurrencyInput from './CurrencyInput';
 
@@ -33,9 +34,7 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
     pendingIncomes.reduce((acc, curr) => acc + toCents(curr.amount), 0)
   );
 
-  if (!isOpen) return null;
-
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     setIsAdding(false);
     setReceivingId(null);
     setDescription('');
@@ -45,7 +44,11 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
     setReceiveSource('credit');
     setShowMealSelector(false);
     onClose();
-  };
+  }, [onClose]);
+
+  const { handleBackdropClick } = useModalDismiss(isOpen, handleClose);
+
+  if (!isOpen) return null;
 
   const handleAdd = (e) => {
     e.preventDefault();
@@ -83,7 +86,10 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4">
+    <div
+      onClick={handleBackdropClick}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4"
+    >
       <div className="bg-white dark:bg-gray-900 w-full sm:max-w-lg md:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl transform transition-transform animate-slide-up flex flex-col max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-800">
         
         {/* Cabeçalho */}

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 import { useToast } from '../contexts/ToastContext';
+import { useModalDismiss } from '../hooks/useModalDismiss';
 import { formatCycleId } from '../utils/dateEngine';
 import { toCents, fromCents } from '../utils/money';
 import CurrencyInput from './CurrencyInput';
@@ -25,6 +26,7 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
 
   // Identifica primeiro acesso absoluto (nenhum ciclo salvo ainda)
   const isOnboarding = Object.keys(cycleSettings || {}).length === 0 && toCents(monthlyIncome) === 0;
+  const { handleBackdropClick } = useModalDismiss(isOpen, onClose, !isOnboarding);
 
   const [activeTab, setActiveTab] = useState('budget'); // 'budget' (orçamento) | 'preferences' (preferências) | 'data' (dados)
   const [incomeInput, setIncomeInput] = useState(() => (monthlyIncome > 0 ? Number(monthlyIncome).toFixed(2) : ''));
@@ -292,8 +294,21 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
     toCents(mealCommitmentsInCycle) > 0 ||
     toCents(mealIncomesSum) > 0;
 
+  // Alerta preventivo quando fatura inicial + meta de economia + compromissos já superam o teto mensal
+  const previewIncomeCents = toCents(incomeInput);
+  const previewPlannedOutCents =
+    (showInitialBill ? toCents(billInput) : 0) +
+    toCents(savingsInput) +
+    toCents(creditCommitmentsInCycle) -
+    toCents(creditMonthlyIncomesInCycle);
+  const isPlannedBudgetDeficit =
+    previewIncomeCents > 0 && previewPlannedOutCents > previewIncomeCents;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4">
+    <div
+      onClick={handleBackdropClick}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4"
+    >
       <div className="bg-white dark:bg-gray-900 w-full sm:max-w-lg md:max-w-xl rounded-t-3xl sm:rounded-3xl shadow-2xl transform transition-transform animate-slide-up flex flex-col max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-800">
         
         {/* Cabeçalho Fixo */}
@@ -482,6 +497,12 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
                   </div>
                 )}
               </div>
+
+              {isPlannedBudgetDeficit && (
+                <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/40 text-[11px] font-medium text-amber-800 dark:text-amber-300 leading-relaxed">
+                  Atenção: a soma de Fatura Inicial, Meta de Economia e Compromissos do mês já ultrapassa o teto informado. O orçamento das semanas iniciará negativo.
+                </div>
+              )}
 
               <button
                 type="submit"

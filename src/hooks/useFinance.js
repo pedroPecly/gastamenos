@@ -159,6 +159,32 @@ const resolveInitialMealBalanceForCycle = (targetCycleId, cycleSettings, expense
   return fromCents(startCents);
 };
 
+// Extrai as descrições mais frequentes e recentes do histórico para sugestões rápidas
+const extractTopDescriptions = (items, limit = 5) => {
+  const stats = new Map();
+  (items || []).forEach((item) => {
+    const label = typeof item?.description === 'string' ? item.description.trim() : '';
+    if (!label) return;
+    const key = label.toLocaleLowerCase('pt-BR');
+    const ts = new Date(item.date || 0).getTime() || 0;
+    const prev = stats.get(key);
+    if (!prev) {
+      stats.set(key, { label, count: 1, lastTs: ts });
+    } else {
+      stats.set(key, {
+        label: ts >= prev.lastTs ? label : prev.label,
+        count: prev.count + 1,
+        lastTs: Math.max(prev.lastTs, ts)
+      });
+    }
+  });
+
+  return Array.from(stats.values())
+    .sort((a, b) => b.count - a.count || b.lastTs - a.lastTs)
+    .slice(0, limit)
+    .map((entry) => entry.label);
+};
+
 export function useFinance() {
   const [state, setState] = useState(() => {
     const savedState = localStorage.getItem(STORAGE_KEY);
@@ -946,6 +972,16 @@ export function useFinance() {
     mealCommitmentsCents > 0 ||
     mealIncomesCents > 0;
 
+  const recentExpenseDescriptions = useMemo(
+    () => extractTopDescriptions(state.expenses, 5),
+    [state.expenses]
+  );
+
+  const recentIncomeDescriptions = useMemo(
+    () => extractTopDescriptions(state.extraIncome, 5),
+    [state.extraIncome]
+  );
+
   return {
     monthlyIncome: currentSettings.monthlyIncome,
     initialBill: currentSettings.initialBill,
@@ -953,6 +989,8 @@ export function useFinance() {
     closingDay: currentSettings.closingDay,
     budgetMode: currentSettings.budgetMode,
     hasMeal,
+    recentExpenseDescriptions,
+    recentIncomeDescriptions,
     initialMealBalance: currentSettings.initialMealBalance,
     currentMealBalance,
     mealExpensesSum,

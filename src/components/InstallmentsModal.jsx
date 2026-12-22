@@ -6,6 +6,7 @@ import {
   TrendingDown, TrendingUp
 } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
+import { useModalDismiss } from '../hooks/useModalDismiss';
 import {
   formatCycleId,
   getEndCycleId,
@@ -28,6 +29,7 @@ export default function InstallmentsModal({ isOpen, onClose }) {
     deleteInstallment,
     stopRecurringInstallment
   } = useFinance();
+  const { handleBackdropClick } = useModalDismiss(isOpen, onClose);
 
   const [isAdding, setIsAdding] = useState(false);
   const [direction, setDirection] = useState('expense'); // 'expense' (saída) | 'income' (dinheiro extra)
@@ -217,7 +219,10 @@ export default function InstallmentsModal({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4">
+    <div
+      onClick={handleBackdropClick}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4"
+    >
       <div className="bg-white dark:bg-gray-900 w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl transform transition-transform animate-slide-up flex flex-col max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-800">
 
         {/* Cabeçalho Fixo */}

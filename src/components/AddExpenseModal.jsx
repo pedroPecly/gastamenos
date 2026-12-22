@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { X, TrendingDown, TrendingUp, CreditCard, Utensils } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
+import { useModalDismiss } from '../hooks/useModalDismiss';
 import CurrencyInput from './CurrencyInput';
 import { getTransactionDateForWeek, toMidnightTime } from '../utils/dateEngine';
 
-const resolveInitialWeek = (weeklyData, editingTx) => {
+const resolveInitialWeek = (weeklyData, editingTx, initialWeek) => {
   if (!weeklyData || weeklyData.length === 0) return null;
   if (editingTx) {
     const txTime = toMidnightTime(editingTx.date);
@@ -18,12 +19,23 @@ const resolveInitialWeek = (weeklyData, editingTx) => {
       return editingTx.weekNumber;
     }
   }
+  if (initialWeek && weeklyData.some(w => w.weekNumber === initialWeek)) {
+    return initialWeek;
+  }
   const currentWeek = weeklyData.find(w => w.status === 'current');
   return currentWeek ? currentWeek.weekNumber : weeklyData[0].weekNumber;
 };
 
-export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData, editingTransaction = null }) {
-  const { hasMeal } = useFinance();
+export default function AddExpenseModal({
+  isOpen,
+  onClose,
+  onSave,
+  weeklyData,
+  editingTransaction = null,
+  initialWeek = null
+}) {
+  const { hasMeal, recentExpenseDescriptions, recentIncomeDescriptions } = useFinance();
+  const { handleBackdropClick } = useModalDismiss(isOpen, onClose);
   const editingTx = editingTransaction?.transaction || null;
   const isEditing = Boolean(editingTx);
 
@@ -37,7 +49,7 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData, e
     isEditing ? (editingTx.description || '') : ''
   );
   const [selectedWeek, setSelectedWeek] = useState(() =>
-    resolveInitialWeek(weeklyData, editingTx)
+    resolveInitialWeek(weeklyData, editingTx, initialWeek)
   );
   const [source, setSource] = useState(() =>
     isEditing ? (editingTx.source === 'meal' ? 'meal' : 'credit') : 'credit'
@@ -47,6 +59,7 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData, e
   if (!isOpen) return null;
 
   const isIncome = transactionType === 'income';
+  const quickSuggestions = isIncome ? recentIncomeDescriptions : recentExpenseDescriptions;
   const showSourceSelector = hasMeal || source === 'meal' || showMealSelector;
   const effectiveWeek =
     selectedWeek && weeklyData.some(w => w.weekNumber === selectedWeek)
@@ -103,7 +116,10 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData, e
       };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4">
+    <div
+      onClick={handleBackdropClick}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 dark:bg-black/60 backdrop-blur-sm transition-opacity px-0 sm:p-4"
+    >
       <div className="bg-white dark:bg-gray-900 w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl transform transition-transform animate-slide-up flex flex-col max-h-[90vh] overflow-hidden border border-transparent dark:border-gray-800">
 
         {/* Cabeçalho Fixo */}
@@ -168,6 +184,7 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData, e
                   className={`w-40 bg-transparent border-0 p-0 text-center focus:ring-0 outline-none placeholder-gray-300 dark:placeholder-gray-600`}
                   placeholder="0,00"
                   required
+                  autoFocus={!isEditing}
                 />
               </div>
             </div>
@@ -233,6 +250,31 @@ export default function AddExpenseModal({ isOpen, onClose, onSave, weeklyData, e
                 placeholder={isIncome ? 'Ex: Freelance, Venda, Bônus...' : 'Ex: Almoço, Uber, Mercado...'}
                 required
               />
+              {quickSuggestions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {quickSuggestions.map((suggestion) => {
+                    const isSelectedChip =
+                      description.trim().toLocaleLowerCase('pt-BR') ===
+                      suggestion.toLocaleLowerCase('pt-BR');
+                    return (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        onClick={() => setDescription(suggestion)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all active:scale-95 ${
+                          isSelectedChip
+                            ? (isIncome
+                              ? 'bg-emerald-50 dark:bg-emerald-900/30 border-emerald-400 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-blue-50 dark:bg-blue-900/30 border-blue-400 text-blue-700 dark:text-blue-300')
+                            : 'bg-gray-50 dark:bg-gray-800/80 border-gray-200/80 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                        }`}
+                      >
+                        {suggestion}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Seletor de Semana */}

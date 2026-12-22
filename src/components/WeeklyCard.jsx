@@ -1,15 +1,13 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import TransactionItem from './TransactionItem';
 import { formatCurrency, toCents, fromCents } from '../utils/money';
 
-const calculateProgress = (balance, budget) => {
-  if (budget <= 0) return 0;
-  if (balance <= 0) return 0;
-  const progress = (balance / budget) * 100;
-  return Math.min(progress, 100);
+const calculateProgress = (balanceCents, effectivePoolCents) => {
+  if (balanceCents <= 0 || effectivePoolCents <= 0) return 0;
+  return Math.min(100, (balanceCents / effectivePoolCents) * 100);
 };
 
-export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransaction }) {
+export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransaction, onQuickAdd }) {
   const {
     weekNumber,
     label,
@@ -60,6 +58,23 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransac
 
         {isExpanded && (
           <div className="mt-4 pt-3 border-t border-gray-200/50 dark:border-gray-800 space-y-2">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                Lançamentos da Semana
+              </span>
+              {onQuickAdd && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onQuickAdd(weekNumber);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-gray-200/80 dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-300/80 dark:hover:bg-gray-700 active:scale-95 transition-all"
+                >
+                  <Plus size={12} /> Lançar
+                </button>
+              )}
+            </div>
             {expensesList.length === 0 && extraIncomeList.length === 0 ? (
               <p className="text-xs text-center text-gray-400 dark:text-gray-500 py-2">Nenhum lançamento nesta semana.</p>
             ) : (
@@ -78,9 +93,17 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransac
     );
   }
 
-  const isNegative = toCents(balance) < 0;
-  const isWarning = balance > 0 && balance < budget * 0.2;
-  const progress = calculateProgress(balance, budget);
+  // Considera orçamento + receitas extras como base total disponível da semana
+  const balanceCents = toCents(balance);
+  const effectivePoolCents = toCents(budget) + toCents(totalExtraIncome);
+  const isNegative = balanceCents < 0;
+  const isZero = balanceCents === 0;
+  const isEmptyUnconfigured = isZero && effectivePoolCents <= 0;
+  const isWarning =
+    !isNegative &&
+    !isEmptyUnconfigured &&
+    (isZero || (effectivePoolCents > 0 && balanceCents < effectivePoolCents * 0.2));
+  const progress = calculateProgress(balanceCents, effectivePoolCents);
   const isCurrent = status === 'current';
 
   // Explica ao usuário por que o orçamento desta semana diferiu do valor base
@@ -101,18 +124,20 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransac
   }
 
   // Referência diária segura (piso em centavos para nunca estourar o saldo)
-  const balanceCents = toCents(balance);
   const dailyAllowance =
     isCurrent && activeDays > 0 && balanceCents > 0
       ? fromCents(Math.floor(balanceCents / activeDays))
       : null;
-  
+
   let textColor = "text-green-500 dark:text-green-400";
   let barColor = "bg-green-500 dark:bg-green-400";
   
   if (isNegative) {
     textColor = "text-red-500 dark:text-red-400";
     barColor = "bg-red-500 dark:bg-red-500";
+  } else if (isEmptyUnconfigured) {
+    textColor = "text-gray-400 dark:text-gray-500";
+    barColor = "bg-gray-300 dark:bg-gray-700";
   } else if (isWarning) {
     textColor = "text-orange-500 dark:text-orange-400";
     barColor = "bg-orange-500 dark:bg-orange-500";
@@ -166,8 +191,12 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransac
       </div>
       
       <div className="flex justify-between items-center mt-2">
-        <p className="text-xs text-gray-400 dark:text-gray-500 font-medium">
-          {isNegative ? 'Orçamento estourado!' : `${progress.toFixed(0)}% restante`}
+        <p className={`text-xs font-medium ${isZero && !isEmptyUnconfigured ? 'text-orange-500 dark:text-orange-400' : 'text-gray-400 dark:text-gray-500'}`}>
+          {isNegative
+            ? 'Orçamento estourado!'
+            : isZero && !isEmptyUnconfigured
+              ? 'Orçamento zerado'
+              : `${progress.toFixed(0)}% restante`}
         </p>
         <div className="flex items-center gap-2">
           {totalExtraIncome > 0 && (
@@ -196,10 +225,24 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransac
 
       {isExpanded && (
         <div className="mt-5 pt-4 border-t border-gray-100 dark:border-gray-800 space-y-2">
-          <div className="flex items-center justify-between mb-3">
-            <h4 className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Lançamentos da Semana</h4>
-            {(expensesList.length > 0 || extraIncomeList.length > 0) && (
-              <span className="text-[10px] text-gray-400 dark:text-gray-500">Toque para editar</span>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h4 className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">Lançamentos da Semana</h4>
+              {(expensesList.length > 0 || extraIncomeList.length > 0) && (
+                <span className="text-[10px] text-gray-400 dark:text-gray-500 block">Toque em um item para editar</span>
+              )}
+            </div>
+            {onQuickAdd && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onQuickAdd(weekNumber);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-100 dark:border-blue-800/40 active:scale-95 transition-all shrink-0"
+              >
+                <Plus size={13} /> Lançar
+              </button>
             )}
           </div>
           {expensesList.length === 0 && extraIncomeList.length === 0 ? (

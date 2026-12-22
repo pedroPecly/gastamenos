@@ -19,6 +19,7 @@ function App() {
   const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(monthlyIncome === 0);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState(null);
+  const [preselectedWeek, setPreselectedWeek] = useState(null);
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
   const [isInstallmentsModalOpen, setIsInstallmentsModalOpen] = useState(false);
   const [expandedWeek, setExpandedWeek] = useState(null);
@@ -30,17 +31,26 @@ function App() {
 
   const handleOpenNewTransaction = () => {
     setEditingTransaction(null);
+    setPreselectedWeek(null);
+    setIsExpenseModalOpen(true);
+  };
+
+  const handleQuickAddWeek = (weekNumber) => {
+    setEditingTransaction(null);
+    setPreselectedWeek(weekNumber);
     setIsExpenseModalOpen(true);
   };
 
   const handleEditTransaction = (transaction, isIncome) => {
     setEditingTransaction({ transaction, isIncome });
+    setPreselectedWeek(null);
     setIsExpenseModalOpen(true);
   };
 
   const handleCloseExpenseModal = () => {
     setIsExpenseModalOpen(false);
     setEditingTransaction(null);
+    setPreselectedWeek(null);
   };
 
   const handleTransactionSave = (transaction) => {
@@ -93,6 +103,7 @@ function App() {
                   isExpanded={expandedWeek === week.weekNumber}
                   toggleWeek={toggleWeek}
                   onEditTransaction={handleEditTransaction}
+                  onQuickAdd={handleQuickAddWeek}
                 />
               </div>
             ))}
@@ -137,6 +148,7 @@ function App() {
                         isExpanded={expandedWeek === week.weekNumber}
                         toggleWeek={toggleWeek}
                         onEditTransaction={handleEditTransaction}
+                        onQuickAdd={handleQuickAddWeek}
                       />
                     </div>
                   ))}
@@ -166,12 +178,13 @@ function App() {
         />
 
         <AddExpenseModal
-          key={`${isExpenseModalOpen ? 'open' : 'closed'}-${editingTransaction?.transaction?.id || 'new'}`}
+          key={`${isExpenseModalOpen ? 'open' : 'closed'}-${editingTransaction?.transaction?.id || 'new'}-${preselectedWeek || 'auto'}`}
           isOpen={isExpenseModalOpen}
           onClose={handleCloseExpenseModal}
           onSave={handleTransactionSave}
           weeklyData={weeklyData}
           editingTransaction={editingTransaction}
+          initialWeek={preselectedWeek}
         />
 
         <PendingIncomesModal
