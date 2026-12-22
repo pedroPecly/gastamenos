@@ -3,6 +3,7 @@ import { X, TrendingDown, TrendingUp, CreditCard, Utensils } from 'lucide-react'
 import { useFinance } from '../contexts/FinanceContext';
 import { useModalDismiss } from '../hooks/useModalDismiss';
 import CurrencyInput from './CurrencyInput';
+import ClearableTextInput from './ClearableTextInput';
 import { getTransactionDateForWeek, toMidnightTime } from '../utils/dateEngine';
 
 const resolveInitialWeek = (weeklyData, editingTx, initialWeek) => {
@@ -242,10 +243,9 @@ export default function AddExpenseModal({
               <label className={`block text-sm font-medium ${palette.labelColor} mb-2 ml-1`}>
                 {isIncome ? 'Origem do valor' : 'Descrição'}
               </label>
-              <input
-                type="text"
+              <ClearableTextInput
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={setDescription}
                 className={`w-full bg-gray-50 dark:bg-gray-800 border border-gray-100 dark:border-gray-700 rounded-2xl p-4 focus:ring-2 ${palette.inputFocus} outline-none text-base font-medium text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 transition-all`}
                 placeholder={isIncome ? 'Ex: Freelance, Venda, Bônus...' : 'Ex: Almoço, Uber, Mercado...'}
                 required

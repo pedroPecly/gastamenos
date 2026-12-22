@@ -51,6 +51,7 @@ O **GastaMenos** é um aplicativo web progressivo (**PWA**) de controle financei
 src/
 ├── components/
 │   ├── AddExpenseModal.jsx       # Modal de criação e edição de despesas/receitas semanais
+│   ├── ClearableTextInput.jsx    # Campo de texto com botão X para limpar rapidamente
 │   ├── CurrencyInput.jsx         # Input monetário em BRL com máscara segura
 │   ├── DashboardHeader.jsx       # Cabeçalho compacto, saldo livre e resumo expansível
 │   ├── InitialSetupModal.jsx     # Onboarding rápido e configurações em abas (Orçamento, Preferências, Dados)

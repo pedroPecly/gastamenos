@@ -5,6 +5,7 @@ import { useToast } from '../contexts/ToastContext';
 import { useModalDismiss } from '../hooks/useModalDismiss';
 import { formatCurrency, toCents, fromCents } from '../utils/money';
 import CurrencyInput from './CurrencyInput';
+import ClearableTextInput from './ClearableTextInput';
 
 export default function PendingIncomesModal({ isOpen, onClose }) {
   const { pendingIncomes, addPendingIncome, deletePendingIncome, receivePendingIncome, weeklyData, hasMeal } = useFinance();
@@ -119,10 +120,9 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
               <div className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase">Descrição</label>
-                  <input
-                    type="text"
+                  <ClearableTextInput
                     value={description}
-                    onChange={(e) => setDescription(e.target.value)}
+                    onChange={setDescription}
                     className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl p-3 focus:ring-2 focus:ring-amber-500 outline-none text-sm text-gray-900 dark:text-white"
                     placeholder="Ex: perilo como sempre"
                     required

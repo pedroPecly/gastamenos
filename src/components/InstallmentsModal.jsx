@@ -15,6 +15,7 @@ import {
 } from '../utils/dateEngine';
 import { formatCurrency, toCents, fromCents, roundCurrency } from '../utils/money';
 import CurrencyInput from './CurrencyInput';
+import ClearableTextInput from './ClearableTextInput';
 
 export default function InstallmentsModal({ isOpen, onClose }) {
   const { 
@@ -395,10 +396,9 @@ export default function InstallmentsModal({ isOpen, onClose }) {
                   <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
                     {isIncomeDirection ? 'Origem / Descrição do Valor Extra' : 'Descrição do Produto / Conta'}
                   </label>
-                  <input
-                    type="text"
+                  <ClearableTextInput
                     value={description}
-                    onChange={(e) => setDescription(e.target.value)}
+                    onChange={setDescription}
                     placeholder={
                       isIncomeDirection
                         ? (
