@@ -115,7 +115,7 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
 
   return (
     <>
-      <header className="bg-white dark:bg-gray-900 transition-colors duration-300 pt-8 sm:pt-10 pb-4 px-5 sm:px-6 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-none sm:rounded-b-3xl dark:border-b dark:border-gray-800">
+      <header className="bg-white dark:bg-gray-900 transition-colors duration-300 pt-8 sm:pt-10 pb-4 px-5 sm:px-6 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-none rounded-b-3xl border-b border-gray-200/60 dark:border-gray-800">
         <div className="flex justify-between items-start gap-3">
           <div className="min-w-0">
             <p className="text-[11px] sm:text-xs font-semibold text-gray-500 dark:text-gray-400 tracking-wide uppercase mb-0.5">
