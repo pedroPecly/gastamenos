@@ -1,9 +1,18 @@
+import { useRef, useLayoutEffect } from 'react';
+
 const MAX_DIGITS = 11; // Limite seguro até R$ 999.999.999,99 sem perder precisão em centavos
 
 const displayFormatter = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2
 });
+
+const formatCurrencyValue = (val) => {
+  if (val === '' || val === null || val === undefined) return '';
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return '';
+  return displayFormatter.format(num);
+};
 
 export default function CurrencyInput({
   value,
@@ -13,17 +22,20 @@ export default function CurrencyInput({
   required = false,
   autoFocus = false
 }) {
-  const moveCaretToEnd = (input) => {
-    if (!input) return;
+  const inputRef = useRef(null);
+  const formattedValue = formatCurrencyValue(value);
+
+  // Reposiciona o cursor no final de forma síncrona após o React atualizar o valor formatado no DOM
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input || document.activeElement !== input) return;
     const len = input.value.length;
-    requestAnimationFrame(() => {
-      try {
-        input.setSelectionRange(len, len);
-      } catch {
-        // Ignora caso o tipo de input não suporte seleção em algum navegador
-      }
-    });
-  };
+    try {
+      input.setSelectionRange(len, len);
+    } catch {
+      // Ignora caso o navegador não suporte setSelectionRange
+    }
+  }, [formattedValue]);
 
   const handleChange = (e) => {
     // Extrai apenas os dígitos e aplica teto seguro
@@ -42,29 +54,27 @@ export default function CurrencyInput({
     }
 
     onChange((cents / 100).toFixed(2));
-    moveCaretToEnd(e.target);
   };
 
   const handleFocusOrClick = (e) => {
-    // Mantém o cursor no final para evitar deslocamento acidental das casas decimais
+    // Mantém o cursor no final ao tocar no campo (preservando seleção completa como Ctrl+A)
     const input = e.target;
     if (input.selectionStart === input.selectionEnd) {
-      moveCaretToEnd(input);
+      const len = input.value.length;
+      try {
+        input.setSelectionRange(len, len);
+      } catch {
+        // Ignora caso o navegador não suporte setSelectionRange
+      }
     }
-  };
-
-  const formatDisplay = (val) => {
-    if (val === '' || val === null || val === undefined) return '';
-    const num = Number(val);
-    if (!Number.isFinite(num) || num <= 0) return '';
-    return displayFormatter.format(num);
   };
 
   return (
     <input
+      ref={inputRef}
       type="text"
       inputMode="numeric"
-      value={formatDisplay(value)}
+      value={formattedValue}
       onChange={handleChange}
       onFocus={handleFocusOrClick}
       onClick={handleFocusOrClick}
