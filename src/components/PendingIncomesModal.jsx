@@ -141,16 +141,18 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
                     />
                   </div>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5 uppercase">
                     Data da Dívida <span className="text-[10px] text-gray-400 normal-case font-normal">(Opcional)</span>
                   </label>
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl p-3 focus:ring-2 focus:ring-amber-500 outline-none text-sm text-gray-900 dark:text-white"
-                  />
+                  <div className="relative min-w-0 overflow-hidden rounded-xl">
+                    <input
+                      type="date"
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      className="block w-full min-w-0 max-w-full box-border appearance-none min-h-[46px] bg-gray-50 dark:bg-gray-900 border border-gray-100 dark:border-gray-700 rounded-xl p-3 focus:ring-2 focus:ring-amber-500 outline-none text-sm text-gray-900 dark:text-white dark:[color-scheme:dark]"
+                    />
+                  </div>
                 </div>
                 <div className="flex gap-2 pt-2">
                   <button type="button" onClick={() => setIsAdding(false)} className="flex-1 py-3 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-xl font-bold text-sm">Cancelar</button>
