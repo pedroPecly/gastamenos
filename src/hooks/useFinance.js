@@ -556,6 +556,66 @@ export function useFinance() {
     }));
   };
 
+  const updateInstallment = (id, updatedData) => {
+    setState((prevState) => {
+      const list = prevState.installments || [];
+      const existing = list.find((item) => item.id === id);
+      if (!existing) return prevState;
+
+      const isRecurring = Boolean(updatedData.isRecurring);
+      const nextStartCycleId = updatedData.startCycleId || existing.startCycleId;
+      const nextInstallmentCount = isRecurring
+        ? null
+        : Math.max(1, parseInt(updatedData.installmentCount, 10) || 1);
+
+      const nextItem = {
+        ...existing,
+        description: (updatedData.description ?? existing.description).trim(),
+        direction: updatedData.direction === 'income' ? 'income' : 'expense',
+        source: updatedData.source === 'meal' ? 'meal' : 'credit',
+        isRecurring,
+        installmentCount: nextInstallmentCount,
+        totalAmount: roundCurrency(updatedData.totalAmount),
+        installmentAmount: roundCurrency(updatedData.installmentAmount),
+        startCycleId: nextStartCycleId
+      };
+
+      // Gerencia endCycleId com segurança ao editar recorrência ou mudar de modalidade
+      if (!isRecurring) {
+        delete nextItem.endCycleId;
+      } else if (updatedData.endCycleId === null) {
+        delete nextItem.endCycleId;
+      } else if (typeof updatedData.endCycleId === 'string' && updatedData.endCycleId) {
+        nextItem.endCycleId = updatedData.endCycleId;
+      } else if (existing.endCycleId) {
+        if (getCycleDifference(nextStartCycleId, existing.endCycleId) >= 0) {
+          nextItem.endCycleId = existing.endCycleId;
+        } else {
+          delete nextItem.endCycleId;
+        }
+      }
+
+      return {
+        ...prevState,
+        installments: list.map((item) => (item.id === id ? nextItem : item))
+      };
+    });
+  };
+
+  const restoreInstallment = (snapshot) => {
+    if (!snapshot || !snapshot.id) return;
+    setState((prevState) => {
+      const list = prevState.installments || [];
+      const exists = list.some((item) => item.id === snapshot.id);
+      return {
+        ...prevState,
+        installments: exists
+          ? list.map((item) => (item.id === snapshot.id ? snapshot : item))
+          : [...list, snapshot]
+      };
+    });
+  };
+
   const stopRecurringInstallment = (id, stopFromCycleId = selectedCycleId) => {
     setState((prevState) => {
       const list = prevState.installments || [];
@@ -615,6 +675,7 @@ export function useFinance() {
         ...prevState.pendingIncomes,
         {
           ...income,
+          description: (income.description || '').trim(),
           amount: roundCurrency(income.amount),
           id: crypto.randomUUID(),
           date: income.date || new Date().toISOString()
@@ -623,11 +684,40 @@ export function useFinance() {
     }));
   };
 
+  const updatePendingIncome = (id, updatedData) => {
+    setState((prevState) => ({
+      ...prevState,
+      pendingIncomes: (prevState.pendingIncomes || []).map((item) => {
+        if (item.id !== id) return item;
+        return {
+          ...item,
+          description: (updatedData.description ?? item.description).trim(),
+          amount: roundCurrency(updatedData.amount),
+          date: updatedData.date || item.date
+        };
+      })
+    }));
+  };
+
   const deletePendingIncome = (id) => {
     setState((prevState) => ({
       ...prevState,
       pendingIncomes: prevState.pendingIncomes.filter((income) => income.id !== id)
     }));
+  };
+
+  const restorePendingIncome = (snapshot) => {
+    if (!snapshot || !snapshot.id) return;
+    setState((prevState) => {
+      const list = prevState.pendingIncomes || [];
+      const exists = list.some((item) => item.id === snapshot.id);
+      return {
+        ...prevState,
+        pendingIncomes: exists
+          ? list.map((item) => (item.id === snapshot.id ? snapshot : item))
+          : [...list, snapshot]
+      };
+    });
   };
 
   // ----- MOTOR DO CICLO FINANCEIRO -----
@@ -1018,7 +1108,9 @@ export function useFinance() {
     updateTransaction,
     restoreTransaction,
     addPendingIncome,
+    updatePendingIncome,
     deletePendingIncome,
+    restorePendingIncome,
     receivePendingIncome,
     weeklyData,
     cycleInfo,
@@ -1037,7 +1129,9 @@ export function useFinance() {
     totalMonthlyIncomeInCycle,
     totalFutureInstallmentReceivable,
     addInstallment,
+    updateInstallment,
     deleteInstallment,
+    restoreInstallment,
     stopRecurringInstallment,
     deleteExpenseGroup
   };
