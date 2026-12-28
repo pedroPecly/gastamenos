@@ -24,6 +24,18 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransac
     totalExtraIncome
   } = week;
 
+  // Unifica despesas e receitas extras na mesma ordem cronológica (com desempate pela ordem de criação)
+  const combinedTransactions = [
+    ...expensesList.map((item) => ({ item, isIncome: false })),
+    ...extraIncomeList.map((item) => ({ item, isIncome: true }))
+  ].sort((a, b) => {
+    const dateDiff = new Date(a.item.date || 0).getTime() - new Date(b.item.date || 0).getTime();
+    if (dateDiff !== 0) return dateDiff;
+    const createdA = new Date(a.item.createdAt || a.item.date || 0).getTime();
+    const createdB = new Date(b.item.createdAt || b.item.date || 0).getTime();
+    return createdA - createdB;
+  });
+
   if (status === 'passed') {
     return (
       <div 
@@ -75,17 +87,18 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransac
                 </button>
               )}
             </div>
-            {expensesList.length === 0 && extraIncomeList.length === 0 ? (
+            {combinedTransactions.length === 0 ? (
               <p className="text-xs text-center text-gray-400 dark:text-gray-500 py-2">Nenhum lançamento nesta semana.</p>
             ) : (
-              <>
-                {expensesList.map(exp => (
-                  <TransactionItem key={exp.id} transaction={exp} isPassed={true} isIncome={false} onEdit={onEditTransaction} />
-                ))}
-                {extraIncomeList.map(inc => (
-                  <TransactionItem key={inc.id} transaction={inc} isPassed={true} isIncome={true} onEdit={onEditTransaction} />
-                ))}
-              </>
+              combinedTransactions.map(({ item, isIncome }) => (
+                <TransactionItem
+                  key={`${isIncome ? 'inc' : 'exp'}-${item.id}`}
+                  transaction={item}
+                  isPassed={true}
+                  isIncome={isIncome}
+                  onEdit={onEditTransaction}
+                />
+              ))
             )}
           </div>
         )}
@@ -245,19 +258,20 @@ export default function WeeklyCard({ week, isExpanded, toggleWeek, onEditTransac
               </button>
             )}
           </div>
-          {expensesList.length === 0 && extraIncomeList.length === 0 ? (
+          {combinedTransactions.length === 0 ? (
             <p className="text-sm text-center text-gray-400 dark:text-gray-500 py-3 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-dashed border-gray-200 dark:border-gray-700">
               Nenhum lançamento nesta semana.
             </p>
           ) : (
-            <>
-              {expensesList.map(exp => (
-                <TransactionItem key={exp.id} transaction={exp} isPassed={false} isIncome={false} onEdit={onEditTransaction} />
-              ))}
-              {extraIncomeList.map(inc => (
-                <TransactionItem key={inc.id} transaction={inc} isPassed={false} isIncome={true} onEdit={onEditTransaction} />
-              ))}
-            </>
+            combinedTransactions.map(({ item, isIncome }) => (
+              <TransactionItem
+                key={`${isIncome ? 'inc' : 'exp'}-${item.id}`}
+                transaction={item}
+                isPassed={false}
+                isIncome={isIncome}
+                onEdit={onEditTransaction}
+              />
+            ))
           )}
         </div>
       )}

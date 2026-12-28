@@ -496,11 +496,13 @@ export function useFinance() {
 
   const addExpense = (expenseData) => {
     const newItems = Array.isArray(expenseData) ? expenseData : [expenseData];
+    const nowIso = new Date().toISOString();
     const preparedItems = newItems.map(expense => ({
       ...expense,
       amount: roundCurrency(expense.amount),
       id: expense.id || crypto.randomUUID(),
-      date: expense.targetDate || expense.date || new Date().toISOString(),
+      date: expense.targetDate || expense.date || nowIso,
+      createdAt: expense.createdAt || nowIso,
       source: expense.source === 'meal' ? 'meal' : 'credit' // Unificado para cartão/ciclo ou VR
     }));
 
@@ -580,6 +582,7 @@ export function useFinance() {
   // ----- RECEITAS EXTRAS -----
 
   const addExtraIncome = (income) => {
+    const nowIso = new Date().toISOString();
     setState((prevState) => ({
       ...prevState,
       extraIncome: [
@@ -588,7 +591,8 @@ export function useFinance() {
           ...income,
           amount: roundCurrency(income.amount),
           id: crypto.randomUUID(),
-          date: income.targetDate || new Date().toISOString(),
+          date: income.targetDate || nowIso,
+          createdAt: income.createdAt || nowIso,
           source: income.source === 'meal' ? 'meal' : 'credit'
         }
       ]
@@ -893,7 +897,8 @@ export function useFinance() {
             type: 'income',
             source: resolvedSource,
             id: crypto.randomUUID(),
-            date: txDate
+            date: txDate,
+            createdAt: new Date().toISOString()
           }
         ]
       };
