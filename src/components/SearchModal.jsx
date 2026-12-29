@@ -38,6 +38,12 @@ const saveRecentSearches = (list) => {
   }
 };
 
+// Evita abrir o teclado virtual automaticamente em dispositivos móveis/touch ao abrir a busca
+const shouldAutoFocusSearch = () => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+};
+
 function HighlightedText({ text, query }) {
   const segments = getHighlightSegments(text, query);
   return (
@@ -317,7 +323,7 @@ export default function SearchModal({
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Buscar nome, valor (45,90, >100) ou mês..."
                 className="w-full bg-gray-100/90 dark:bg-gray-800/90 border border-transparent focus:border-blue-500/40 focus:bg-white dark:focus:bg-gray-800 rounded-2xl py-2.5 pl-10 text-sm font-medium text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none focus:ring-2 focus:ring-blue-500/30 transition-all"
-                autoFocus
+                autoFocus={shouldAutoFocusSearch()}
               />
             </div>
 
