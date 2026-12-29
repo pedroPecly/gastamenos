@@ -65,7 +65,7 @@ const getPendingDateMeta = (isoString) => {
   };
 };
 
-export default function PendingIncomesModal({ isOpen, onClose }) {
+export default function PendingIncomesModal({ isOpen, onClose, initialFocusId = null }) {
   const {
     pendingIncomes,
     addPendingIncome,
@@ -81,7 +81,7 @@ export default function PendingIncomesModal({ isOpen, onClose }) {
   // Navegação interna do modal: 'list' (consulta) | 'form' (criação ou edição)
   const [view, setView] = useState('list');
   const [editingId, setEditingId] = useState(null);
-  const [expandedId, setExpandedId] = useState(null);
+  const [expandedId, setExpandedId] = useState(() => initialFocusId || null);
   const [rowMode, setRowMode] = useState('details'); // 'details' | 'receive' | 'delete'
 
   // Campos do formulário de cadastro/edição

@@ -23,7 +23,7 @@ const stripCycleInfo = (item) =>
 const sumActiveCycleAmounts = (items) =>
   fromCents(items.reduce((acc, item) => acc + toCents(item.cycleInfo.amount), 0));
 
-export default function InstallmentsModal({ isOpen, onClose }) {
+export default function InstallmentsModal({ isOpen, onClose, initialFocusId = null }) {
   const {
     installments,
     totalCommittedInCycle,
@@ -43,8 +43,14 @@ export default function InstallmentsModal({ isOpen, onClose }) {
   // Navegação interna do modal: 'list' (consulta) | 'form' (criação ou edição)
   const [view, setView] = useState('list');
   const [editingId, setEditingId] = useState(null);
-  const [filterTab, setFilterTab] = useState('current'); // 'current' | 'all' | 'finished'
-  const [expandedId, setExpandedId] = useState(null);
+  const [filterTab, setFilterTab] = useState(() => {
+    if (!initialFocusId) return 'current';
+    const target = installments.find((item) => item.id === initialFocusId);
+    if (!target || target.cycleInfo.isActive) return 'current';
+    if (target.cycleInfo.isPaid) return 'finished';
+    return 'all';
+  }); // 'current' | 'all' | 'finished'
+  const [expandedId, setExpandedId] = useState(() => initialFocusId || null);
   const [confirmAction, setConfirmAction] = useState(null); // { id, mode: 'delete' | 'stop' } | null
 
   // Campos do formulário

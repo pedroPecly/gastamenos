@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import {
   Settings, AlertTriangle, PiggyBank, ChevronLeft, ChevronRight,
-  ChevronDown, ChevronUp, HandCoins, Utensils, Layers, CreditCard
+  ChevronDown, ChevronUp, HandCoins, Utensils, Layers, CreditCard, Search
 } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 import { formatCurrency, toCents, fromCents } from '../utils/money';
 
-export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenInstallments }) {
+export default function DashboardHeader({
+  onOpenSettings,
+  onOpenPending,
+  onOpenInstallments,
+  onOpenSearch
+}) {
   const {
     availableOverall,
     initialBill,
@@ -264,25 +269,38 @@ export default function DashboardHeader({ onOpenSettings, onOpenPending, onOpenI
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowCycleDetails(prev => !prev)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-50/90 dark:bg-gray-800/60 hover:bg-gray-100 dark:hover:bg-gray-800 border border-gray-100 dark:border-gray-700/60 text-xs transition-all active:scale-95"
-              aria-expanded={showCycleDetails}
-              title="Ver detalhes do ciclo (fatura inicial, comprometido, extras e fechamento)"
-            >
-              <span className="text-gray-500 dark:text-gray-400 font-medium">
-                {spentIsCredit ? 'Crédito' : 'Gasto'}
-              </span>
-              <strong className={`tabular-nums ${spentIsCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-900 dark:text-gray-100'}`}>
-                {spentIsCredit ? `+${formatCurrency(Math.abs(totalSpent))}` : formatCurrency(totalSpent)}
-              </strong>
-              {showCycleDetails ? (
-                <ChevronUp size={14} className="text-gray-400 dark:text-gray-500" />
-              ) : (
-                <ChevronDown size={14} className="text-gray-400 dark:text-gray-500" />
-              )}
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onOpenSearch}
+                className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-gray-50/90 dark:bg-gray-800/60 hover:bg-gray-100 dark:hover:bg-gray-800 border border-gray-100 dark:border-gray-700/60 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-all active:scale-95"
+                aria-label="Pesquisar no sistema (Ctrl+K)"
+                title="Pesquisar gastos, valores e cobranças (Ctrl+K)"
+              >
+                <Search size={14} />
+                <span className="hidden sm:inline font-medium">Buscar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCycleDetails(prev => !prev)}
+                className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-gray-50/90 dark:bg-gray-800/60 hover:bg-gray-100 dark:hover:bg-gray-800 border border-gray-100 dark:border-gray-700/60 text-xs transition-all active:scale-95"
+                aria-expanded={showCycleDetails}
+                title="Ver detalhes do ciclo (fatura inicial, comprometido, extras e fechamento)"
+              >
+                <span className="text-gray-500 dark:text-gray-400 font-medium">
+                  {spentIsCredit ? 'Crédito' : 'Gasto'}
+                </span>
+                <strong className={`tabular-nums ${spentIsCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-900 dark:text-gray-100'}`}>
+                  {spentIsCredit ? `+${formatCurrency(Math.abs(totalSpent))}` : formatCurrency(totalSpent)}
+                </strong>
+                {showCycleDetails ? (
+                  <ChevronUp size={14} className="text-gray-400 dark:text-gray-500" />
+                ) : (
+                  <ChevronDown size={14} className="text-gray-400 dark:text-gray-500" />
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Detalhamento expansível (sob demanda) */}

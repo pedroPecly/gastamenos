@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   getCycleId,
   calculateCycleInfoFromId,
@@ -491,6 +491,22 @@ export function useFinance() {
   const goToCurrentCycle = () => {
     setSelectedCycleId(getCurrentCycleId(state.cycleSettings, new Date()));
   };
+
+  const goToCycle = useCallback((cycleId) => {
+    if (typeof cycleId === 'string' && /^\d{4}-\d{2}$/.test(cycleId)) {
+      setSelectedCycleId(cycleId);
+    }
+  }, []);
+
+  const getCycleIdForDate = useCallback(
+    (isoDate) => {
+      if (!isoDate) return selectedCycleId;
+      const parsed = new Date(isoDate);
+      if (Number.isNaN(parsed.getTime())) return selectedCycleId;
+      return getCurrentCycleId(state.cycleSettings, parsed);
+    },
+    [state.cycleSettings, selectedCycleId]
+  );
 
   // ----- DESPESAS -----
 
@@ -1099,6 +1115,8 @@ export function useFinance() {
     totalExtraIncomeSum: totalExtraIncomeAll,
     expenses: currentCycleExpenses,
     extraIncome: currentCycleExtraIncome,
+    allExpenses: state.expenses,
+    allExtraIncome: state.extraIncome,
     pendingIncomes: state.pendingIncomes,
     updateMonthlyIncome,
     addExpense,
@@ -1118,6 +1136,8 @@ export function useFinance() {
     isViewingCurrentCycle,
     changeCycle,
     goToCurrentCycle,
+    goToCycle,
+    getCycleIdForDate,
     cycleSettings: state.cycleSettings,
     installments: installmentsWithCycleInfo,
     activeInstallmentsCount: installmentsWithCycleInfo.filter(i => i.cycleInfo.isActive).length,
