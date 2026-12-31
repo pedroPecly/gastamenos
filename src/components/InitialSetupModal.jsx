@@ -8,7 +8,13 @@ import { useFinance } from '../contexts/FinanceContext';
 import { useToast } from '../contexts/ToastContext';
 import { useModalDismiss } from '../hooks/useModalDismiss';
 import { formatCycleId } from '../utils/dateEngine';
-import { toCents, fromCents } from '../utils/money';
+import {
+  toCents,
+  fromCents,
+  formatCurrency,
+  normalizeItemQuantity,
+  resolveExpenseUnitAmount
+} from '../utils/money';
 import CurrencyInput from './CurrencyInput';
 
 export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme }) {
@@ -154,9 +160,15 @@ export default function InitialSetupModal({ isOpen, onClose, theme, toggleTheme 
       const d = new Date(t.date);
       const dateStr = `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
       const amountCents = toCents(t.amount);
+      const qty = t._sign === -1 ? normalizeItemQuantity(t.quantity) : 1;
+      const unitAmt = qty > 1 ? resolveExpenseUnitAmount(t, qty) : null;
+      const descriptionLabel =
+        qty > 1 && unitAmt !== null
+          ? `${t.description} (${qty}x ${formatCurrency(unitAmt)})`
+          : t.description;
       excelRows.push({
         'Data / Ciclo': dateStr,
-        'Descrição': t.description,
+        'Descrição': descriptionLabel,
         'Categoria': t._tipo,
         'Origem': t.source === 'meal' ? 'Vale Refeição' : 'Cartão/Ciclo',
         'Semana / Modalidade': t.weekNumber ? `Semana ${t.weekNumber}` : '-',

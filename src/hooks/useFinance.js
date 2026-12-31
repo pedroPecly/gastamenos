@@ -11,7 +11,14 @@ import {
   getTransactionDateForWeek,
   normalizeClosingDay
 } from '../utils/dateEngine';
-import { toCents, fromCents, roundCurrency } from '../utils/money';
+import {
+  toCents,
+  fromCents,
+  roundCurrency,
+  MAX_ITEM_QUANTITY,
+  normalizeItemQuantity,
+  resolveExpenseUnitCents
+} from '../utils/money';
 
 const STORAGE_KEY = '@financeApp:state';
 
@@ -249,10 +256,21 @@ export function useFinance() {
       delete parsed.initialMealBalance;
 
       const normalizeSource = (src) => (src === 'meal' ? 'meal' : 'credit');
+      const normalizeExpenseRecord = (expense) => {
+        const quantity = normalizeItemQuantity(expense?.quantity);
+        const unitCents = resolveExpenseUnitCents(expense, quantity);
+        return {
+          ...expense,
+          source: normalizeSource(expense?.source),
+          quantity,
+          unitAmount: fromCents(unitCents),
+          amount: fromCents(unitCents * quantity)
+        };
+      };
 
       return {
         ...parsed,
-        expenses: (parsed.expenses || []).map(e => ({ ...e, source: normalizeSource(e.source) })),
+        expenses: (parsed.expenses || []).map(normalizeExpenseRecord),
         extraIncome: (parsed.extraIncome || []).map(i => ({ ...i, source: normalizeSource(i.source) })),
         pendingIncomes: parsed.pendingIncomes || [],
         cycleSettings: normalizedCycleSettings,
@@ -513,20 +531,61 @@ export function useFinance() {
   const addExpense = (expenseData) => {
     const newItems = Array.isArray(expenseData) ? expenseData : [expenseData];
     const nowIso = new Date().toISOString();
-    const preparedItems = newItems.map(expense => ({
-      ...expense,
-      amount: roundCurrency(expense.amount),
-      id: expense.id || crypto.randomUUID(),
-      date: expense.targetDate || expense.date || nowIso,
-      createdAt: expense.createdAt || nowIso,
-      source: expense.source === 'meal' ? 'meal' : 'credit' // Unificado para cartão/ciclo ou VR
-    }));
+    const preparedItems = newItems.map(expense => {
+      const quantity = normalizeItemQuantity(expense.quantity);
+      const hasExplicitUnit =
+        expense.unitAmount !== undefined &&
+        expense.unitAmount !== null &&
+        expense.unitAmount !== '' &&
+        Number.isFinite(Number(expense.unitAmount)) &&
+        toCents(expense.unitAmount) > 0;
+      const unitCents = hasExplicitUnit
+        ? toCents(expense.unitAmount)
+        : (quantity === 1 ? toCents(expense.amount) : Math.round(toCents(expense.amount) / quantity));
+
+      return {
+        ...expense,
+        quantity,
+        unitAmount: fromCents(unitCents),
+        amount: fromCents(unitCents * quantity),
+        id: expense.id || crypto.randomUUID(),
+        date: expense.targetDate || expense.date || nowIso,
+        createdAt: expense.createdAt || nowIso,
+        source: expense.source === 'meal' ? 'meal' : 'credit' // Unificado para cartão/ciclo ou VR
+      };
+    });
 
     setState((prevState) => ({
       ...prevState,
       expenses: [...prevState.expenses, ...preparedItems]
     }));
   };
+
+  const updateExpenseQuantity = useCallback((id, delta) => {
+    const step = parseInt(delta, 10);
+    if (!id || !Number.isInteger(step) || step === 0) return;
+
+    setState((prevState) => {
+      let changed = false;
+      const nextExpenses = prevState.expenses.map((expense) => {
+        if (expense.id !== id) return expense;
+        const currentQty = normalizeItemQuantity(expense.quantity);
+        const nextQty = Math.min(MAX_ITEM_QUANTITY, Math.max(1, currentQty + step));
+        if (nextQty === currentQty) return expense;
+
+        const unitCents = resolveExpenseUnitCents(expense, currentQty);
+        changed = true;
+        return {
+          ...expense,
+          quantity: nextQty,
+          unitAmount: fromCents(unitCents),
+          amount: fromCents(unitCents * nextQty)
+        };
+      });
+
+      return changed ? { ...prevState, expenses: nextExpenses } : prevState;
+    });
+  }, []);
 
   const deleteExpense = (id) => {
     setState((prevState) => ({
@@ -886,15 +945,45 @@ export function useFinance() {
         ? existing.date
         : (targetWeekObj ? getTransactionDateForWeek(targetWeekObj) : (updatedData.targetDate || existing.date));
 
-      const updatedItem = {
-        ...existing,
-        description: updatedData.description.trim(),
-        amount: roundCurrency(updatedData.amount),
-        weekNumber: nextWeekNumber || existing.weekNumber,
-        type: nextType,
-        source: nextSource,
-        date: nextDate
-      };
+      let updatedItem;
+      if (nextType === 'expense') {
+        const nextQuantity = normalizeItemQuantity(
+          updatedData.quantity !== undefined ? updatedData.quantity : existing.quantity
+        );
+        const hasExplicitUnit =
+          updatedData.unitAmount !== undefined &&
+          updatedData.unitAmount !== null &&
+          updatedData.unitAmount !== '' &&
+          Number.isFinite(Number(updatedData.unitAmount)) &&
+          toCents(updatedData.unitAmount) > 0;
+        const nextUnitCents = hasExplicitUnit
+          ? toCents(updatedData.unitAmount)
+          : (nextQuantity === 1 ? toCents(updatedData.amount) : Math.round(toCents(updatedData.amount) / nextQuantity));
+
+        updatedItem = {
+          ...existing,
+          description: updatedData.description.trim(),
+          quantity: nextQuantity,
+          unitAmount: fromCents(nextUnitCents),
+          amount: fromCents(nextUnitCents * nextQuantity),
+          weekNumber: nextWeekNumber || existing.weekNumber,
+          type: nextType,
+          source: nextSource,
+          date: nextDate
+        };
+      } else {
+        updatedItem = {
+          ...existing,
+          description: updatedData.description.trim(),
+          amount: roundCurrency(updatedData.amount),
+          weekNumber: nextWeekNumber || existing.weekNumber,
+          type: nextType,
+          source: nextSource,
+          date: nextDate
+        };
+        delete updatedItem.quantity;
+        delete updatedItem.unitAmount;
+      }
 
       if (previousType === nextType) {
         if (nextType === 'income') {
@@ -1120,6 +1209,7 @@ export function useFinance() {
     pendingIncomes: state.pendingIncomes,
     updateMonthlyIncome,
     addExpense,
+    updateExpenseQuantity,
     deleteExpense,
     addExtraIncome,
     deleteExtraIncome,

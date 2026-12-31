@@ -1,10 +1,19 @@
 import { useState } from 'react';
-import { X, TrendingDown, TrendingUp, CreditCard, Utensils } from 'lucide-react';
+import { X, TrendingDown, TrendingUp, CreditCard, Utensils, Minus, Plus } from 'lucide-react';
 import { useFinance } from '../contexts/FinanceContext';
 import { useModalDismiss } from '../hooks/useModalDismiss';
 import CurrencyInput from './CurrencyInput';
 import ClearableTextInput from './ClearableTextInput';
 import { getTransactionDateForWeek, toMidnightTime } from '../utils/dateEngine';
+import {
+  formatCurrency,
+  toCents,
+  fromCents,
+  roundCurrency,
+  MAX_ITEM_QUANTITY,
+  normalizeItemQuantity,
+  resolveExpenseUnitAmount
+} from '../utils/money';
 
 const resolveInitialWeek = (weeklyData, editingTx, initialWeek) => {
   if (!weeklyData || weeklyData.length === 0) return null;
@@ -43,9 +52,16 @@ export default function AddExpenseModal({
   const [transactionType, setTransactionType] = useState(() =>
     isEditing ? (editingTransaction.isIncome ? 'income' : 'expense') : 'expense'
   ); // 'expense' (despesa) | 'income' (receita)
-  const [amount, setAmount] = useState(() =>
-    isEditing ? Number(editingTx.amount).toFixed(2) : ''
+  const [quantity, setQuantity] = useState(() =>
+    isEditing && !editingTransaction.isIncome
+      ? normalizeItemQuantity(editingTx.quantity)
+      : 1
   );
+  const [amount, setAmount] = useState(() => {
+    if (!isEditing) return '';
+    if (editingTransaction.isIncome) return Number(editingTx.amount).toFixed(2);
+    return resolveExpenseUnitAmount(editingTx).toFixed(2);
+  });
   const [description, setDescription] = useState(() =>
     isEditing ? (editingTx.description || '') : ''
   );
@@ -67,22 +83,51 @@ export default function AddExpenseModal({
       ? selectedWeek
       : (weeklyData.find(w => w.status === 'current')?.weekNumber || weeklyData[0]?.weekNumber || null);
 
+  const handleSelectTransactionType = (nextType) => {
+    if (nextType === transactionType) return;
+    if (nextType === 'income' && quantity > 1) {
+      const unitCents = toCents(amount);
+      if (unitCents > 0) {
+        setAmount(fromCents(unitCents * quantity).toFixed(2));
+      }
+      setQuantity(1);
+    }
+    setTransactionType(nextType);
+  };
+
+  const unitAmountCents = toCents(amount);
+  const safeQuantity = normalizeItemQuantity(quantity);
+  const computedTotalCents = isIncome ? unitAmountCents : unitAmountCents * safeQuantity;
+
   const handleSave = (e) => {
     e.preventDefault();
-    if (description.trim() && Number(amount) > 0 && effectiveWeek) {
+    if (description.trim() && unitAmountCents > 0 && effectiveWeek) {
       const targetWeekObj = weeklyData.find(w => w.weekNumber === effectiveWeek);
       const targetDate = targetWeekObj
         ? getTransactionDateForWeek(targetWeekObj)
         : new Date().toISOString();
 
-      onSave({
-        description: description.trim(),
-        amount: Number(amount),
-        weekNumber: effectiveWeek,
-        type: transactionType,
-        source,
-        targetDate
-      });
+      if (isIncome) {
+        onSave({
+          description: description.trim(),
+          amount: roundCurrency(amount),
+          weekNumber: effectiveWeek,
+          type: transactionType,
+          source,
+          targetDate
+        });
+      } else {
+        onSave({
+          description: description.trim(),
+          unitAmount: fromCents(unitAmountCents),
+          quantity: safeQuantity,
+          amount: fromCents(computedTotalCents),
+          weekNumber: effectiveWeek,
+          type: transactionType,
+          source,
+          targetDate
+        });
+      }
 
       onClose();
     }
@@ -144,7 +189,7 @@ export default function AddExpenseModal({
           <div className="flex gap-2 mb-6 p-1 bg-gray-100 dark:bg-gray-800 rounded-2xl">
             <button
               type="button"
-              onClick={() => setTransactionType('expense')}
+              onClick={() => handleSelectTransactionType('expense')}
               className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-bold transition-all ${
                 !isIncome
                   ? 'bg-white dark:bg-gray-700 text-gray-800 dark:text-white shadow-sm dark:shadow-none'
@@ -156,7 +201,7 @@ export default function AddExpenseModal({
             </button>
             <button
               type="button"
-              onClick={() => setTransactionType('income')}
+              onClick={() => handleSelectTransactionType('income')}
               className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-sm font-bold transition-all ${
                 isIncome
                   ? 'bg-white dark:bg-gray-700 text-gray-800 dark:text-white shadow-sm dark:shadow-none'
@@ -170,10 +215,12 @@ export default function AddExpenseModal({
 
           <form onSubmit={handleSave} className="flex flex-col space-y-6">
 
-            {/* Valor */}
-            <div className={`flex flex-col items-center justify-center py-6 ${palette.bg} rounded-3xl border ${palette.border}`}>
+            {/* Valor e Quantidade */}
+            <div className={`flex flex-col items-center justify-center py-6 px-4 ${palette.bg} rounded-3xl border ${palette.border}`}>
               <span className={`text-sm font-medium ${isIncome ? 'text-emerald-500/70 dark:text-emerald-600/70' : 'text-gray-400 dark:text-gray-500'} mb-2 uppercase tracking-wide`}>
-                {isIncome ? 'Valor recebido' : 'Qual o valor?'}
+                {isIncome
+                  ? 'Valor recebido'
+                  : (safeQuantity > 1 ? 'Valor unitário' : 'Qual o valor?')}
               </span>
               <div className={`flex items-center text-5xl font-bold ${palette.amountColor}`}>
                 <span className={`text-2xl ${palette.prefixColor} mr-2 mt-2`}>
@@ -188,6 +235,56 @@ export default function AddExpenseModal({
                   autoFocus={!isEditing}
                 />
               </div>
+
+              {!isIncome && (
+                <div className="mt-4 pt-3.5 w-full border-t border-gray-200/70 dark:border-gray-700/70 flex flex-col items-center gap-2">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                      Quantidade
+                    </span>
+                    <div className="inline-flex items-center rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm dark:shadow-none">
+                      <button
+                        type="button"
+                        disabled={safeQuantity <= 1}
+                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                        className={`h-8 w-8 flex items-center justify-center transition active:scale-90 ${
+                          safeQuantity <= 1
+                            ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+                            : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
+                        }`}
+                        aria-label="Diminuir quantidade"
+                      >
+                        <Minus size={14} strokeWidth={2.5} />
+                      </button>
+                      <span className="min-w-[2.25rem] px-1 text-center text-sm font-bold tabular-nums text-gray-900 dark:text-white select-none">
+                        {safeQuantity}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeQuantity >= MAX_ITEM_QUANTITY}
+                        onClick={() => setQuantity((q) => Math.min(MAX_ITEM_QUANTITY, q + 1))}
+                        className={`h-8 w-8 flex items-center justify-center transition active:scale-90 ${
+                          safeQuantity >= MAX_ITEM_QUANTITY
+                            ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+                            : 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30'
+                        }`}
+                        aria-label="Aumentar quantidade"
+                      >
+                        <Plus size={14} strokeWidth={2.5} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {safeQuantity > 1 && unitAmountCents > 0 && (
+                    <p className="text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
+                      Total: {formatCurrency(fromCents(computedTotalCents))}{' '}
+                      <span className="font-medium text-gray-400 dark:text-gray-500">
+                        ({safeQuantity}× {formatCurrency(fromCents(unitAmountCents))})
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Origem do Dinheiro (oculta seletor quando usuário não usa VR) */}

@@ -1,5 +1,11 @@
 import { formatCycleId } from './dateEngine.js';
-import { toCents, fromCents, roundCurrency } from './money.js';
+import {
+  toCents,
+  fromCents,
+  roundCurrency,
+  normalizeItemQuantity,
+  resolveExpenseUnitCents
+} from './money.js';
 
 const formatShortDayMonth = (isoDate) => {
   if (!isoDate) return '';
@@ -204,7 +210,15 @@ export const buildSearchIndex = ({
     const fullDate = formatFullDate(exp.date);
     const amount = roundCurrency(exp.amount);
     const amountCents = toCents(amount);
+    const quantity = normalizeItemQuantity(exp.quantity);
+    const unitAmountCents = resolveExpenseUnitCents(exp, quantity);
+    const unitAmount = fromCents(unitAmountCents);
     const isMeal = exp.source === 'meal';
+
+    const candidateCents = [amountCents];
+    if (quantity > 1 && unitAmountCents !== amountCents) {
+      candidateCents.push(unitAmountCents);
+    }
 
     const subtitleParts = [cycleShort];
     if (exp.weekNumber) subtitleParts.push(`Sem. ${exp.weekNumber}`);
@@ -219,7 +233,9 @@ export const buildSearchIndex = ({
       normalizedDescription: normalizeSearchText(exp.description),
       amount,
       amountCents,
-      candidateCents: [amountCents],
+      quantity,
+      unitAmount: quantity > 1 ? unitAmount : null,
+      candidateCents,
       isOutflow: true,
       isInflow: false,
       isPending: false,
@@ -232,7 +248,7 @@ export const buildSearchIndex = ({
       dateLabel: fullDate,
       dateTimestamp: parseSafeTimestamp(exp.date),
       subtitle: subtitleParts.join(' • '),
-      badgeText: null,
+      badgeText: quantity > 1 ? `${quantity}x` : null,
       searchCorpus: normalizeSearchText(
         [
           exp.description,
@@ -241,6 +257,7 @@ export const buildSearchIndex = ({
           fullDate,
           shortDate,
           exp.weekNumber ? `semana ${exp.weekNumber} sem ${exp.weekNumber}` : '',
+          quantity > 1 ? `${quantity}x ${quantity} unidades` : '',
           isMeal ? 'vr vale refeicao' : 'cartao credito',
           'gasto despesa compra saida'
         ].join(' ')

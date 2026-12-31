@@ -774,6 +774,17 @@ export default function SearchModal({
                                       </div>
                                     )}
 
+                                    {item.kind === 'expense' && item.quantity > 1 && item.unitAmount !== null && (
+                                      <div>
+                                        <span className="text-[10.5px] text-gray-400 dark:text-gray-500 block">
+                                          Quantidade
+                                        </span>
+                                        <span className="font-semibold text-gray-700 dark:text-gray-200 tabular-nums">
+                                          {item.quantity}× {formatCurrency(item.unitAmount)}
+                                        </span>
+                                      </div>
+                                    )}
+
                                     {(item.kind === 'expense' || item.kind === 'extraIncome') && item.cycleLong && (
                                       <div>
                                         <span className="text-[10.5px] text-gray-400 dark:text-gray-500 block">
