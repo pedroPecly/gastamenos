@@ -257,11 +257,14 @@ export function useFinance() {
 
       const normalizeSource = (src) => (src === 'meal' ? 'meal' : 'credit');
       const normalizeExpenseRecord = (expense) => {
-        const quantity = normalizeItemQuantity(expense?.quantity);
+        const rawQty = normalizeItemQuantity(expense?.quantity);
+        const isCountable = Boolean(expense?.isCountable) || rawQty > 1;
+        const quantity = isCountable ? rawQty : 1;
         const unitCents = resolveExpenseUnitCents(expense, quantity);
         return {
           ...expense,
           source: normalizeSource(expense?.source),
+          isCountable,
           quantity,
           unitAmount: fromCents(unitCents),
           amount: fromCents(unitCents * quantity)
@@ -532,7 +535,9 @@ export function useFinance() {
     const newItems = Array.isArray(expenseData) ? expenseData : [expenseData];
     const nowIso = new Date().toISOString();
     const preparedItems = newItems.map(expense => {
-      const quantity = normalizeItemQuantity(expense.quantity);
+      const rawQty = normalizeItemQuantity(expense.quantity);
+      const isCountable = Boolean(expense.isCountable) || rawQty > 1;
+      const quantity = isCountable ? rawQty : 1;
       const hasExplicitUnit =
         expense.unitAmount !== undefined &&
         expense.unitAmount !== null &&
@@ -545,6 +550,7 @@ export function useFinance() {
 
       return {
         ...expense,
+        isCountable,
         quantity,
         unitAmount: fromCents(unitCents),
         amount: fromCents(unitCents * quantity),
@@ -570,6 +576,7 @@ export function useFinance() {
       const nextExpenses = prevState.expenses.map((expense) => {
         if (expense.id !== id) return expense;
         const currentQty = normalizeItemQuantity(expense.quantity);
+        if (!expense.isCountable && currentQty <= 1) return expense;
         const nextQty = Math.min(MAX_ITEM_QUANTITY, Math.max(1, currentQty + step));
         if (nextQty === currentQty) return expense;
 
@@ -577,6 +584,7 @@ export function useFinance() {
         changed = true;
         return {
           ...expense,
+          isCountable: true,
           quantity: nextQty,
           unitAmount: fromCents(unitCents),
           amount: fromCents(unitCents * nextQty)
@@ -947,22 +955,31 @@ export function useFinance() {
 
       let updatedItem;
       if (nextType === 'expense') {
-        const nextQuantity = normalizeItemQuantity(
-          updatedData.quantity !== undefined ? updatedData.quantity : existing.quantity
-        );
+        const nextCountable =
+          updatedData.isCountable !== undefined
+            ? Boolean(updatedData.isCountable)
+            : Boolean(existing.isCountable) || normalizeItemQuantity(existing.quantity) > 1;
+        const nextQuantity = nextCountable
+          ? normalizeItemQuantity(
+              updatedData.quantity !== undefined ? updatedData.quantity : existing.quantity
+            )
+          : 1;
         const hasExplicitUnit =
           updatedData.unitAmount !== undefined &&
           updatedData.unitAmount !== null &&
           updatedData.unitAmount !== '' &&
           Number.isFinite(Number(updatedData.unitAmount)) &&
           toCents(updatedData.unitAmount) > 0;
-        const nextUnitCents = hasExplicitUnit
-          ? toCents(updatedData.unitAmount)
-          : (nextQuantity === 1 ? toCents(updatedData.amount) : Math.round(toCents(updatedData.amount) / nextQuantity));
+        const nextUnitCents = nextCountable
+          ? (hasExplicitUnit
+              ? toCents(updatedData.unitAmount)
+              : (nextQuantity === 1 ? toCents(updatedData.amount) : Math.round(toCents(updatedData.amount) / nextQuantity)))
+          : toCents(updatedData.amount);
 
         updatedItem = {
           ...existing,
           description: updatedData.description.trim(),
+          isCountable: nextCountable,
           quantity: nextQuantity,
           unitAmount: fromCents(nextUnitCents),
           amount: fromCents(nextUnitCents * nextQuantity),
@@ -981,6 +998,7 @@ export function useFinance() {
           source: nextSource,
           date: nextDate
         };
+        delete updatedItem.isCountable;
         delete updatedItem.quantity;
         delete updatedItem.unitAmount;
       }

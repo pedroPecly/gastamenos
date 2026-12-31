@@ -18,6 +18,7 @@ export default function TransactionItem({ transaction, isPassed, isIncome, onEdi
   const { showToast } = useToast();
 
   const quantity = isIncome ? 1 : normalizeItemQuantity(transaction.quantity);
+  const isCountable = !isIncome && (Boolean(transaction.isCountable) || quantity > 1);
   const unitAmount = isIncome ? transaction.amount : resolveExpenseUnitAmount(transaction, quantity);
 
   const handleEdit = (e) => {
@@ -94,6 +95,46 @@ export default function TransactionItem({ transaction, isPassed, isIncome, onEdi
             type="button"
             onClick={handleDelete}
             className={`text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 rounded-full hover:bg-red-50 dark:hover:bg-red-900/30 active:scale-95 transition ${isPassed ? 'p-1.5' : 'p-2 bg-white dark:bg-gray-800 shadow-sm dark:shadow-none border border-emerald-200/50 dark:border-gray-700'}`}
+            title="Excluir lançamento"
+          >
+            <Trash2 size={15} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isCountable) {
+    return (
+      <div
+        onClick={handleEdit}
+        className={`flex justify-between items-center rounded-xl transition-colors ${onEdit ? 'cursor-pointer' : ''} ${isPassed ? 'bg-gray-100/50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800 p-3' : 'bg-gray-50 dark:bg-gray-800/80 hover:bg-gray-100/80 dark:hover:bg-gray-800 p-3.5 border border-gray-100 dark:border-gray-800'}`}
+      >
+        <div className="min-w-0 pr-2">
+          <p className={`text-sm flex items-center gap-1.5 ${isPassed ? 'font-semibold text-gray-700 dark:text-gray-300' : 'font-bold text-gray-800 dark:text-gray-100'}`}>
+            <span className="truncate">{transaction.description}</span>
+            <SourceIcon size={12} className={`${iconColor} shrink-0`} />
+          </p>
+          <p className={`font-medium mt-0.5 ${isPassed ? 'text-[10px] text-gray-500 dark:text-gray-500' : 'text-[11px] text-gray-400 dark:text-gray-400'}`}>
+            {formattedDate} · {sourceLabel}
+          </p>
+        </div>
+        <div className={`flex items-center shrink-0 ${isPassed ? 'gap-1.5' : 'gap-2'}`}>
+          <span className={`font-bold tabular-nums ${isPassed ? 'text-sm text-gray-600 dark:text-gray-400' : 'text-base text-gray-800 dark:text-gray-200'}`}>-{formatCurrency(transaction.amount)}</span>
+          {onEdit && (
+            <button
+              type="button"
+              onClick={handleEdit}
+              className={`text-gray-400 dark:text-gray-500 hover:text-blue-500 dark:hover:text-blue-400 rounded-full hover:bg-blue-50 dark:hover:bg-blue-900/30 active:scale-95 transition ${isPassed ? 'p-1.5' : 'p-2 bg-white dark:bg-gray-800 shadow-sm dark:shadow-none border border-gray-200/50 dark:border-gray-700'}`}
+              title="Editar lançamento"
+            >
+              <Pencil size={15} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleDelete}
+            className={`text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 rounded-full hover:bg-red-50 dark:hover:bg-red-900/30 active:scale-95 transition ${isPassed ? 'p-1.5' : 'p-2 bg-white dark:bg-gray-800 shadow-sm dark:shadow-none border border-gray-200/50 dark:border-gray-700'}`}
             title="Excluir lançamento"
           >
             <Trash2 size={15} />

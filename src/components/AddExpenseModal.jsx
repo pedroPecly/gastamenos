@@ -52,6 +52,10 @@ export default function AddExpenseModal({
   const [transactionType, setTransactionType] = useState(() =>
     isEditing ? (editingTransaction.isIncome ? 'income' : 'expense') : 'expense'
   ); // 'expense' (despesa) | 'income' (receita)
+  const [isCountable, setIsCountable] = useState(() => {
+    if (!isEditing || editingTransaction.isIncome) return false;
+    return Boolean(editingTx.isCountable) || normalizeItemQuantity(editingTx.quantity) > 1;
+  });
   const [quantity, setQuantity] = useState(() =>
     isEditing && !editingTransaction.isIncome
       ? normalizeItemQuantity(editingTx.quantity)
@@ -83,20 +87,38 @@ export default function AddExpenseModal({
       ? selectedWeek
       : (weeklyData.find(w => w.status === 'current')?.weekNumber || weeklyData[0]?.weekNumber || null);
 
-  const handleSelectTransactionType = (nextType) => {
-    if (nextType === transactionType) return;
-    if (nextType === 'income' && quantity > 1) {
+  const handleToggleCountable = () => {
+    if (isCountable) {
+      // Ao desativar, preserva o valor total já acumulado no campo principal para evitar perda silenciosa
       const unitCents = toCents(amount);
-      if (unitCents > 0) {
+      if (quantity > 1 && unitCents > 0) {
         setAmount(fromCents(unitCents * quantity).toFixed(2));
       }
       setQuantity(1);
+      setIsCountable(false);
+    } else {
+      setQuantity(1);
+      setIsCountable(true);
+    }
+  };
+
+  const handleSelectTransactionType = (nextType) => {
+    if (nextType === transactionType) return;
+    if (nextType === 'income') {
+      if (isCountable && quantity > 1) {
+        const unitCents = toCents(amount);
+        if (unitCents > 0) {
+          setAmount(fromCents(unitCents * quantity).toFixed(2));
+        }
+      }
+      setQuantity(1);
+      setIsCountable(false);
     }
     setTransactionType(nextType);
   };
 
   const unitAmountCents = toCents(amount);
-  const safeQuantity = normalizeItemQuantity(quantity);
+  const safeQuantity = !isIncome && isCountable ? normalizeItemQuantity(quantity) : 1;
   const computedTotalCents = isIncome ? unitAmountCents : unitAmountCents * safeQuantity;
 
   const handleSave = (e) => {
@@ -119,6 +141,7 @@ export default function AddExpenseModal({
       } else {
         onSave({
           description: description.trim(),
+          isCountable,
           unitAmount: fromCents(unitAmountCents),
           quantity: safeQuantity,
           amount: fromCents(computedTotalCents),
@@ -215,12 +238,12 @@ export default function AddExpenseModal({
 
           <form onSubmit={handleSave} className="flex flex-col space-y-6">
 
-            {/* Valor e Quantidade */}
+            {/* Valor e opção de Item Contável */}
             <div className={`flex flex-col items-center justify-center py-6 px-4 ${palette.bg} rounded-3xl border ${palette.border}`}>
               <span className={`text-sm font-medium ${isIncome ? 'text-emerald-500/70 dark:text-emerald-600/70' : 'text-gray-400 dark:text-gray-500'} mb-2 uppercase tracking-wide`}>
                 {isIncome
                   ? 'Valor recebido'
-                  : (safeQuantity > 1 ? 'Valor unitário' : 'Qual o valor?')}
+                  : (isCountable ? 'Valor unitário' : 'Qual o valor?')}
               </span>
               <div className={`flex items-center text-5xl font-bold ${palette.amountColor}`}>
                 <span className={`text-2xl ${palette.prefixColor} mr-2 mt-2`}>
@@ -237,51 +260,87 @@ export default function AddExpenseModal({
               </div>
 
               {!isIncome && (
-                <div className="mt-4 pt-3.5 w-full border-t border-gray-200/70 dark:border-gray-700/70 flex flex-col items-center gap-2">
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                      Quantidade
-                    </span>
-                    <div className="inline-flex items-center rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm dark:shadow-none">
-                      <button
-                        type="button"
-                        disabled={safeQuantity <= 1}
-                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                        className={`h-8 w-8 flex items-center justify-center transition active:scale-90 ${
-                          safeQuantity <= 1
-                            ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-                            : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
-                        }`}
-                        aria-label="Diminuir quantidade"
-                      >
-                        <Minus size={14} strokeWidth={2.5} />
-                      </button>
-                      <span className="min-w-[2.25rem] px-1 text-center text-sm font-bold tabular-nums text-gray-900 dark:text-white select-none">
-                        {safeQuantity}
+                <div className="mt-4 pt-3.5 w-full border-t border-gray-200/70 dark:border-gray-700/70 space-y-3">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isCountable}
+                    onClick={handleToggleCountable}
+                    className="w-full flex items-center justify-between gap-3 px-1 text-left group"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-gray-700 dark:text-gray-200 block leading-tight">
+                        Item contável
                       </span>
-                      <button
-                        type="button"
-                        disabled={safeQuantity >= MAX_ITEM_QUANTITY}
-                        onClick={() => setQuantity((q) => Math.min(MAX_ITEM_QUANTITY, q + 1))}
-                        className={`h-8 w-8 flex items-center justify-center transition active:scale-90 ${
-                          safeQuantity >= MAX_ITEM_QUANTITY
-                            ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
-                            : 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30'
-                        }`}
-                        aria-label="Aumentar quantidade"
-                      >
-                        <Plus size={14} strokeWidth={2.5} />
-                      </button>
+                      <span className="text-[11px] text-gray-400 dark:text-gray-500 block mt-0.5 leading-tight">
+                        {isCountable
+                          ? 'Exibe contador − / + direto na semana'
+                          : 'Ative para somar unidades iguais (ex: cerveja, café)'}
+                      </span>
                     </div>
-                  </div>
+                    <span
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                        isCountable
+                          ? 'bg-blue-600 dark:bg-blue-500'
+                          : 'bg-gray-300 dark:bg-gray-600'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transform transition-transform duration-200 ${
+                          isCountable ? 'translate-x-6' : 'translate-x-1'
+                        }`}
+                      />
+                    </span>
+                  </button>
 
-                  {safeQuantity > 1 && unitAmountCents > 0 && (
-                    <p className="text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
-                      Total: {formatCurrency(fromCents(computedTotalCents))}{' '}
-                      <span className="font-medium text-gray-400 dark:text-gray-500">
-                        ({safeQuantity}× {formatCurrency(fromCents(unitAmountCents))})
-                      </span>
-                    </p>
+                  {isCountable && (
+                    <div className="pt-2.5 border-t border-gray-200/60 dark:border-gray-700/60 flex flex-col items-center gap-2">
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                          Quantidade inicial
+                        </span>
+                        <div className="inline-flex items-center rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 overflow-hidden shadow-sm dark:shadow-none">
+                          <button
+                            type="button"
+                            disabled={safeQuantity <= 1}
+                            onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                            className={`h-8 w-8 flex items-center justify-center transition active:scale-90 ${
+                              safeQuantity <= 1
+                                ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+                                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800'
+                            }`}
+                            aria-label="Diminuir quantidade"
+                          >
+                            <Minus size={14} strokeWidth={2.5} />
+                          </button>
+                          <span className="min-w-[2.25rem] px-1 text-center text-sm font-bold tabular-nums text-gray-900 dark:text-white select-none">
+                            {safeQuantity}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={safeQuantity >= MAX_ITEM_QUANTITY}
+                            onClick={() => setQuantity((q) => Math.min(MAX_ITEM_QUANTITY, q + 1))}
+                            className={`h-8 w-8 flex items-center justify-center transition active:scale-90 ${
+                              safeQuantity >= MAX_ITEM_QUANTITY
+                                ? 'text-gray-300 dark:text-gray-600 cursor-not-allowed'
+                                : 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30'
+                            }`}
+                            aria-label="Aumentar quantidade"
+                          >
+                            <Plus size={14} strokeWidth={2.5} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {safeQuantity > 1 && unitAmountCents > 0 && (
+                        <p className="text-xs font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
+                          Total: {formatCurrency(fromCents(computedTotalCents))}{' '}
+                          <span className="font-medium text-gray-400 dark:text-gray-500">
+                            ({safeQuantity}× {formatCurrency(fromCents(unitAmountCents))})
+                          </span>
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
