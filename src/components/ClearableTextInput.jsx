@@ -1,10 +1,11 @@
-import { useRef } from 'react';
+import { useRef, useCallback } from 'react';
 import { X } from 'lucide-react';
 
 /**
  * Campo de texto com botão "X" para limpar rapidamente o conteúdo mantendo o foco ativo.
  */
 export default function ClearableTextInput({
+  ref,
   value,
   onChange,
   className = '',
@@ -15,6 +16,15 @@ export default function ClearableTextInput({
   const inputRef = useRef(null);
   const hasValue = Boolean(value && String(value).length > 0);
 
+  const setRefs = useCallback((node) => {
+    inputRef.current = node;
+    if (typeof ref === 'function') {
+      ref(node);
+    } else if (ref && typeof ref === 'object') {
+      ref.current = node;
+    }
+  }, [ref]);
+
   const handleClear = () => {
     onChange('');
     inputRef.current?.focus();
@@ -23,7 +33,7 @@ export default function ClearableTextInput({
   return (
     <div className="relative">
       <input
-        ref={inputRef}
+        ref={setRefs}
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}

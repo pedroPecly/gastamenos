@@ -1,4 +1,4 @@
-import { useRef, useLayoutEffect } from 'react';
+import { useRef, useLayoutEffect, useCallback } from 'react';
 
 const MAX_DIGITS = 11; // Limite seguro até R$ 999.999.999,99 sem perder precisão em centavos
 
@@ -15,15 +15,28 @@ const formatCurrencyValue = (val) => {
 };
 
 export default function CurrencyInput({
+  ref,
   value,
   onChange,
   className,
   placeholder = '0,00',
   required = false,
-  autoFocus = false
+  autoFocus = false,
+  onFocus,
+  onClick,
+  ...rest
 }) {
   const inputRef = useRef(null);
   const formattedValue = formatCurrencyValue(value);
+
+  const setRefs = useCallback((node) => {
+    inputRef.current = node;
+    if (typeof ref === 'function') {
+      ref(node);
+    } else if (ref && typeof ref === 'object') {
+      ref.current = node;
+    }
+  }, [ref]);
 
   // Reposiciona o cursor no final de forma síncrona após o React atualizar o valor formatado no DOM
   useLayoutEffect(() => {
@@ -56,9 +69,8 @@ export default function CurrencyInput({
     onChange((cents / 100).toFixed(2));
   };
 
-  const handleFocusOrClick = (e) => {
+  const keepCursorAtEnd = (input) => {
     // Mantém o cursor no final ao tocar no campo (preservando seleção completa como Ctrl+A)
-    const input = e.target;
     if (input.selectionStart === input.selectionEnd) {
       const len = input.value.length;
       try {
@@ -69,19 +81,30 @@ export default function CurrencyInput({
     }
   };
 
+  const handleFocus = (e) => {
+    keepCursorAtEnd(e.target);
+    onFocus?.(e);
+  };
+
+  const handleClick = (e) => {
+    keepCursorAtEnd(e.target);
+    onClick?.(e);
+  };
+
   return (
     <input
-      ref={inputRef}
+      ref={setRefs}
       type="text"
       inputMode="numeric"
       value={formattedValue}
       onChange={handleChange}
-      onFocus={handleFocusOrClick}
-      onClick={handleFocusOrClick}
+      onFocus={handleFocus}
+      onClick={handleClick}
       className={className}
       placeholder={placeholder}
       required={required}
       autoFocus={autoFocus}
+      {...rest}
     />
   );
 }
